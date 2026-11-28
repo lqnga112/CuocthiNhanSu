@@ -347,8 +347,9 @@ export default function TalentFlowHome() {
             {DEMO_MODE && demoAccounts.length > 0 && (
               <select
                 value={user.email}
-                onChange={(e) => doLogin(e.target.value, "password123")}
-                className="bg-slate-50 border border-slate-300 text-xs font-medium rounded-xl px-3 py-1.5 text-slate-700 cursor-pointer"
+                onChange={(e) => doLogin(e.target.value, "1")}
+                className="bg-slate-50 border border-slate-300 text-xs font-semibold rounded-xl px-3 py-1.5 text-slate-700 cursor-pointer hover:border-blue-500 transition"
+                title="Chuyển đổi nhanh vai trò"
               >
                 {demoAccounts.map((a) => (
                   <option key={a.email} value={a.email}>
@@ -1134,15 +1135,26 @@ export default function TalentFlowHome() {
                             {a.approved_by_name && <> • Người xử lý: <b>{a.approved_by_name}</b></>}
                           </div>
 
-                          {/* Hiển thị chi tiết đẹp mắt thay cho JSON thô */}
-                          <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2 bg-slate-50 border border-slate-200 p-3 rounded-xl text-xs">
-                            {formattedFields.map((item, idx) => (
-                              <div key={idx} className={item.label.includes("Lý do") ? "sm:col-span-2 md:col-span-3" : ""}>
-                                <span className="text-slate-400 block text-[11px]">{item.label}</span>
-                                <span className="font-semibold text-slate-800">{item.value}</span>
-                              </div>
-                            ))}
-                          </div>
+                          {/* Hiển thị chi tiết đẹp mắt chuẩn doanh nghiệp thay cho JSON thô */}
+                          {formattedFields.length > 0 ? (
+                            <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 bg-slate-50/80 border border-slate-200 p-3.5 rounded-xl text-xs">
+                              {formattedFields.map((item, idx) => (
+                                <div
+                                  key={idx}
+                                  className={`bg-white p-2.5 rounded-lg border border-slate-200/60 shadow-xs ${
+                                    item.label.includes("Lý do") ? "sm:col-span-2 md:col-span-3 bg-amber-50/40 border-amber-200/60" : ""
+                                  }`}
+                                >
+                                  <span className="text-slate-400 block text-[11px] font-medium">{item.label}</span>
+                                  <span className="font-bold text-slate-800 mt-0.5 block">{item.value}</span>
+                                </div>
+                              ))}
+                            </div>
+                          ) : (
+                            <div className="text-xs text-slate-500 italic bg-slate-50 p-2.5 rounded-xl border border-slate-200">
+                              Không có trường dữ liệu bổ sung
+                            </div>
+                          )}
 
                           {a.reject_reason && (
                             <div className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">

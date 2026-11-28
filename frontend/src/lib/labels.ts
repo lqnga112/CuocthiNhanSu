@@ -116,10 +116,21 @@ export function formatVND(amount: number | string | null | undefined): string {
 }
 
 export function formatApprovalPayload(
-  payload: Record<string, any> | null | undefined,
+  rawPayload: Record<string, any> | string | null | undefined,
   departments: { id: string; name: string }[],
   positions: { id: string; title: string }[]
 ): { label: string; value: string }[] {
+  if (!rawPayload) return [];
+  let payload: Record<string, any>;
+  if (typeof rawPayload === "string") {
+    try {
+      payload = JSON.parse(rawPayload);
+    } catch {
+      return [{ label: "Nội dung", value: rawPayload }];
+    }
+  } else {
+    payload = rawPayload;
+  }
   if (!payload || typeof payload !== "object") return [];
   const items: { label: string; value: string }[] = [];
 
@@ -168,7 +179,18 @@ export function formatApprovalPayload(
   return items;
 }
 
-export function formatAuditDetails(details: Record<string, any> | null | undefined): string {
+export function formatAuditDetails(rawDetails: Record<string, any> | string | null | undefined): string {
+  if (!rawDetails) return "—";
+  let details: Record<string, any>;
+  if (typeof rawDetails === "string") {
+    try {
+      details = JSON.parse(rawDetails);
+    } catch {
+      return rawDetails;
+    }
+  } else {
+    details = rawDetails;
+  }
   if (!details || typeof details !== "object") return "—";
   const parts: string[] = [];
   if (details.email) parts.push(`Email: ${details.email}`);
