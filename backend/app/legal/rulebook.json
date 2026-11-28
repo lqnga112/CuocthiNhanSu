@@ -1,0 +1,152 @@
+{
+  "version": "2.0",
+  "legal_source": "Bộ luật Lao động số 45/2019/QH14, Nghị định 145/2020/NĐ-CP & Luật Bảo vệ dữ liệu cá nhân số 91/2025/QH15",
+  "review_note": "Cần chuyên gia pháp lý hoặc đối tác GTS rà soát định kỳ trước khi vận hành chính thức.",
+  "citations": [
+    {
+      "rule_id": "BLLD2019_D20",
+      "document_name": "Bộ luật Lao động 2019",
+      "document_number": "45/2019/QH14",
+      "issued_by": "Quốc hội",
+      "issued_date": "2019-11-20",
+      "effective_date": "2021-01-01",
+      "article": "Điều 20 - Loại hợp đồng lao động",
+      "summary_quote": "HĐLĐ gồm 02 loại: Không xác định thời hạn và Xác định thời hạn (không quá 36 tháng). Khi HĐ xác định thời hạn hết hạn mà NLĐ vẫn tiếp tục làm việc thì trong 30 ngày phải ký HĐ mới; chỉ được ký thêm 01 lần (tối đa 02 lần liên tiếp), trừ ngoại lệ luật định.",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=45/2019/QH14",
+      "verification_status": "Đã đối chiếu văn bản gốc (Riêng danh sách ngoại lệ Khoản 2c cần chuyên gia rà soát)"
+    },
+    {
+      "rule_id": "BLLD2019_D24",
+      "document_name": "Bộ luật Lao động 2019",
+      "document_number": "45/2019/QH14",
+      "issued_by": "Quốc hội",
+      "issued_date": "2019-11-20",
+      "effective_date": "2021-01-01",
+      "article": "Điều 24 Khoản 3 - Áp dụng thử việc",
+      "summary_quote": "Không áp dụng thử việc đối với người lao động giao kết hợp đồng lao động có thời hạn dưới 01 tháng.",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=45/2019/QH14",
+      "verification_status": "Đã đối chiếu văn bản gốc"
+    },
+    {
+      "rule_id": "BLLD2019_D25",
+      "document_name": "Bộ luật Lao động 2019",
+      "document_number": "45/2019/QH14",
+      "issued_by": "Quốc hội",
+      "issued_date": "2019-11-20",
+      "effective_date": "2021-01-01",
+      "article": "Điều 25 - Thời gian thử việc",
+      "summary_quote": "Chỉ được thử việc एक (01) lần đối với một công việc. Thời gian thử việc tối đa: ≤180 ngày (Quản lý doanh nghiệp theo Luật Doanh nghiệp); ≤60 ngày (Trình độ từ cao đẳng trở lên); ≤30 ngày (Trung cấp, công nhân kỹ thuật, nhân viên nghiệp vụ); ≤06 ngày làm việc (Công việc khác).",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=45/2019/QH14",
+      "verification_status": "Đã đối chiếu văn bản gốc"
+    },
+    {
+      "rule_id": "BLLD2019_D26",
+      "document_name": "Bộ luật Lao động 2019",
+      "document_number": "45/2019/QH14",
+      "issued_by": "Quốc hội",
+      "issued_date": "2019-11-20",
+      "effective_date": "2021-01-01",
+      "article": "Điều 26 - Tiền lương thử việc",
+      "summary_quote": "Tiền lương của người lao động trong thời gian thử việc do hai bên thỏa thuận nhưng ít nhất phải bằng 85% mức lương của công việc đó.",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=45/2019/QH14",
+      "verification_status": "Đã đối chiếu văn bản gốc"
+    },
+    {
+      "rule_id": "BLLD2019_D27",
+      "document_name": "Bộ luật Lao động 2019",
+      "document_number": "45/2019/QH14",
+      "issued_by": "Quốc hội",
+      "issued_date": "2019-11-20",
+      "effective_date": "2021-01-01",
+      "article": "Điều 27 - Kết thúc thời gian thử việc",
+      "summary_quote": "Khi kết thúc thời gian thử việc, NSDLĐ phải thông báo kết quả thử việc cho NLĐ; nếu đạt yêu cầu thì giao kết/tiếp tục thực hiện HĐLĐ. Trong thời gian thử việc, mỗi bên có quyền hủy bỏ thỏa thuận thử việc mà không cần báo trước và không phải bồi thường.",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=45/2019/QH14",
+      "verification_status": "Đã đối chiếu văn bản gốc"
+    },
+    {
+      "rule_id": "BLLD2019_D35",
+      "document_name": "Bộ luật Lao động 2019",
+      "document_number": "45/2019/QH14",
+      "issued_by": "Quốc hội",
+      "issued_date": "2019-11-20",
+      "effective_date": "2021-01-01",
+      "article": "Điều 35 - Quyền đơn phương chấm dứt HĐLĐ của người lao động",
+      "summary_quote": "NLĐ có quyền đơn phương chấm dứt HĐLĐ nhưng phải báo trước: ít nhất 45 ngày (HĐ không xác định thời hạn); ít nhất 30 ngày (HĐ xác định thời hạn từ 12 đến 36 tháng); ít nhất 03 ngày làm việc (HĐ xác định thời hạn dưới 12 tháng).",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=45/2019/QH14",
+      "verification_status": "Đã đối chiếu văn bản gốc"
+    },
+    {
+      "rule_id": "ND145_2020_D3_D4",
+      "document_name": "Nghị định 145/2020/NĐ-CP hướng dẫn Bộ luật Lao động",
+      "document_number": "145/2020/NĐ-CP",
+      "issued_by": "Chính phủ",
+      "issued_date": "2020-12-14",
+      "effective_date": "2021-02-01",
+      "article": "Điều 3 (Sổ quản lý lao động) & Điều 4 (Báo cáo sử dụng lao động)",
+      "summary_quote": "NSDLĐ lập Sổ quản lý lao động bản giấy hoặc bản điện tử và cập nhật khi có thay đổi. Định kỳ báo cáo tình hình thay đổi lao động 06 tháng (trước 05/6) và hằng năm (trước 05/12) theo Mẫu số 01/PLI.",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=145/2020/NĐ-CP",
+      "verification_status": "Đã đối chiếu văn bản gốc"
+    },
+    {
+      "rule_id": "BVDLCN_2025_ND13",
+      "document_name": "Luật Bảo vệ dữ liệu cá nhân 2025 & Nghị định 13/2023/NĐ-CP",
+      "document_number": "91/2025/QH15 & 13/2023/NĐ-CP",
+      "issued_by": "Quốc hội & Chính phủ",
+      "issued_date": "2025-06-26",
+      "effective_date": "2026-01-01",
+      "article": "Bảo vệ dữ liệu cá nhân trong xử lý AI & Quản trị nhân sự",
+      "summary_quote": "Áp dụng biện pháp kỹ thuật bảo vệ dữ liệu định danh (CCCD, SĐT) và dữ liệu tài chính/tiền lương; đảm bảo quyền đồng ý, quyền kiểm tra/chỉnh sửa của chủ thể dữ liệu và lưu nhật ký kiểm toán truy cập.",
+      "source_url": "https://vbpl.vn/tw/Pages/vbpq-timkiem.aspx?dvid=13&Keyword=13/2023/NĐ-CP",
+      "verification_status": "Cần chuyên gia pháp lý rà soát điều khoản chuyển tiếp giữa NĐ 13/2023 và Luật 91/2025/QH15"
+    }
+  ],
+  "articles": {
+    "dieu_25_probation": {
+      "title": "Điều 25 - Thời gian thử việc",
+      "one_probation_per_job_note": "Chỉ được thử việc 01 lần đối với một công việc.",
+      "max_days_by_education_level": {
+        "manager_statutory": {
+          "label": "Người quản lý doanh nghiệp theo luật định",
+          "max_days": 180
+        },
+        "college_plus": {
+          "label": "Trình độ cao đẳng trở lên (bao gồm trưởng phòng thông thường)",
+          "max_days": 60
+        },
+        "vocational": {
+          "label": "Trình độ trung cấp, công nhân kỹ thuật, nhân viên nghiệp vụ",
+          "max_days": 30
+        },
+        "other": {
+          "label": "Công việc khác",
+          "max_days": 6
+        }
+      }
+    },
+    "dieu_26_probation_salary": {
+      "title": "Điều 26 - Tiền lương thử việc",
+      "min_ratio": 0.85,
+      "description": "Tiền lương của người lao động trong thời gian thử việc do hai bên thỏa thuận nhưng ít nhất phải bằng 85% mức lương của công việc đó."
+    },
+    "dieu_20_contract_types": {
+      "title": "Điều 20 - Loại hợp đồng lao động & Gia hạn",
+      "max_consecutive_fixed_term": 2,
+      "max_fixed_term_days": 1096,
+      "post_expiry_grace_days": 30,
+      "exceptions": [
+        "Người lao động cao tuổi",
+        "Người lao động nước ngoài làm việc tại Việt Nam",
+        "Người được thuê làm giám đốc trong doanh nghiệp có vốn nhà nước",
+        "Thành viên ban lãnh đạo của tổ chức đại diện người lao động tại cơ sở đang trong nhiệm kỳ"
+      ],
+      "description": "HĐ xác định thời hạn có thời hạn không quá 36 tháng (1096 ngày). Hết hạn mà NLĐ vẫn tiếp tục làm việc thì trong 30 ngày phải ký HĐ mới; chỉ được ký tối đa 02 lần HĐ xác định thời hạn (trừ ngoại lệ luật định)."
+    },
+    "dieu_35_resignation_notice": {
+      "title": "Điều 35 & Điều 27 - Thời hạn báo trước khi nghỉ việc",
+      "probation_notice_days": 0,
+      "fixed_term_under_12m_notice_days": 3,
+      "fixed_term_12m_to_36m_notice_days": 30,
+      "indefinite_notice_days": 45
+    }
+  }
+}
