@@ -1049,7 +1049,8 @@ export default function EmployeeProfile360({
                 </div>
               ) : (
                 <div className="relative border-l-2 border-blue-200 ml-3 space-y-5 pl-6">
-                {timelineData.timeline.map((m: any) => {
+                {timelineData.timeline.map((m: any, idx: number) => {
+                  const milestoneNum = timelineData.timeline.length - idx;
                   const deptChanged = m.prev_department_name && m.prev_department_name !== m.department_name;
                   const posChanged = m.prev_position_title && m.prev_position_title !== m.position_title;
                   const levelChanged = m.prev_level_name && m.prev_level_name !== m.level_name;
@@ -1060,8 +1061,13 @@ export default function EmployeeProfile360({
                       <div className="flex flex-wrap items-center justify-between gap-2">
                         <div className="flex items-center gap-2 flex-wrap">
                           <span className="text-[11px] font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
-                            Đợt {m.period_number}
+                            Mốc {milestoneNum}
                           </span>
+                          {(empDetail.periods.length > 1 || m.period_number > 1) && (
+                            <span className="text-[10px] font-semibold px-2 py-0.5 rounded bg-slate-200 text-slate-700">
+                              Đợt làm việc {m.period_number}
+                            </span>
+                          )}
                           <span className="font-bold text-sm text-slate-900">
                             {MOVEMENT_TYPE_LABELS[m.movement_type] || m.movement_type}
                           </span>
