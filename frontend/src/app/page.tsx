@@ -828,38 +828,53 @@ export default function TalentFlowHome() {
                   {
                     label: "Nhân sự chính thức",
                     val: activeCount,
-                    sub: "Đang hoạt động",
+                    sub: "Đang hoạt động • Bấm để xem",
                     icon: Users,
                     iconStyle: "bg-emerald-50 text-emerald-600 border-emerald-200/70",
+                    onClick: () => {
+                      setStatusFilter("active");
+                      setTab("employees");
+                    },
                   },
                   {
                     label: "Đang thử việc",
                     val: probationCount,
-                    sub: "Theo dõi Điều 25",
+                    sub: "Theo dõi Điều 25 • Bấm để xem",
                     icon: Clock,
                     iconStyle: "bg-amber-50 text-amber-600 border-amber-200/70",
+                    onClick: () => {
+                      setStatusFilter("probation");
+                      setTab("employees");
+                    },
                   },
                   {
                     label: "HĐ sắp hết hạn",
                     val: alerts.expiring_soon.length,
-                    sub: `Trong ${horizonDays} ngày tới`,
+                    sub: `Trong ${horizonDays} ngày tới • Bấm để xem`,
                     icon: AlertTriangle,
                     iconStyle: "bg-rose-50 text-rose-600 border-rose-200/70",
+                    onClick: () => {
+                      setAlertFilter("expiring");
+                      document.getElementById("dashboard-alerts-section")?.scrollIntoView({ behavior: "smooth", block: "start" });
+                    },
                   },
                   {
                     label: "Chờ phê duyệt",
                     val: pendingApprovalsCount,
-                    sub: "Hàng chờ quyết định",
+                    sub: "Hàng chờ quyết định • Bấm để xem",
                     icon: UserCheck,
                     iconStyle: "bg-blue-50 text-blue-600 border-blue-200/70",
+                    onClick: () => setTab("approvals"),
                   },
                 ].map((kpi, i) => (
-                  <div
+                  <button
                     key={i}
-                    className={`group bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs hover:border-slate-300 card-interactive animate-fade-up stagger-${i + 1} flex items-start justify-between gap-4`}
+                    type="button"
+                    onClick={kpi.onClick}
+                    className={`group text-left bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs hover:border-blue-300 hover:shadow-md cursor-pointer card-interactive animate-fade-up stagger-${i + 1} flex items-start justify-between gap-4 transition`}
                   >
                     <div>
-                      <div className="text-xs font-medium text-slate-500">{kpi.label}</div>
+                      <div className="text-xs font-medium text-slate-500 group-hover:text-blue-700 transition-colors">{kpi.label}</div>
                       <div className="text-2xl font-semibold tracking-tight text-slate-900 mt-1.5 tabular-nums">
                         {kpi.val}
                       </div>
@@ -868,7 +883,7 @@ export default function TalentFlowHome() {
                     <div className={`w-10 h-10 rounded-lg border flex items-center justify-center shrink-0 transition-transform duration-200 group-hover:scale-105 ${kpi.iconStyle}`}>
                       <kpi.icon className="w-5 h-5" />
                     </div>
-                  </div>
+                  </button>
                 ))}
               </div>
 
@@ -876,7 +891,7 @@ export default function TalentFlowHome() {
               <AnalyticsCharts employees={employees} laborSummary={laborBook?.summary_01_pli} />
 
               {/* Segmented Alert Table */}
-              <div className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden">
+              <div id="dashboard-alerts-section" className="bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden scroll-mt-6">
                 <div className="px-5 py-3.5 border-b border-slate-200/80 flex flex-wrap items-center justify-between gap-3">
                   <div className="inline-flex flex-wrap gap-1 p-1 bg-slate-100 rounded-lg border border-slate-200/80">
                     {[

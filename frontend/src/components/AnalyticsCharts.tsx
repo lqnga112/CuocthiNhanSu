@@ -114,7 +114,7 @@ export default function AnalyticsCharts({ employees, laborSummary }: AnalyticsCh
       </div>
 
       {/* Chart 2: Tỷ lệ loại Hợp đồng (Donut) */}
-      <div className="lg:col-span-4 bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs card-interactive flex flex-col justify-between">
+      <div className="lg:col-span-4 bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs card-interactive flex flex-col">
         <div className="flex items-center gap-2 mb-3">
           <div className="w-8 h-8 rounded-lg bg-teal-50 text-teal-600 border border-teal-200/70 flex items-center justify-center">
             <PieChart className="w-4 h-4" />
@@ -125,8 +125,8 @@ export default function AnalyticsCharts({ employees, laborSummary }: AnalyticsCh
           </div>
         </div>
 
-        <div className="flex flex-col items-center justify-center gap-3 my-1">
-          <div className="relative w-28 h-28 shrink-0">
+        <div className="flex-1 flex flex-col items-center justify-center gap-5 py-2">
+          <div className="relative w-40 h-40 shrink-0">
             <svg viewBox="0 0 132 132" className="w-full h-full -rotate-90">
               <circle
                 cx="66"
@@ -211,8 +211,8 @@ export default function AnalyticsCharts({ employees, laborSummary }: AnalyticsCh
       </div>
 
       {/* Chart 3: Trạng thái & Cơ cấu Giới tính */}
-      <div className="lg:col-span-3 bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs card-interactive flex flex-col justify-between space-y-4">
-        <div className="flex items-center gap-2">
+      <div className="lg:col-span-3 bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs card-interactive flex flex-col">
+        <div className="flex items-center gap-2 mb-3">
           <div className="w-8 h-8 rounded-lg bg-indigo-50 text-indigo-600 border border-indigo-200/70 flex items-center justify-center">
             <Users className="w-4 h-4" />
           </div>
@@ -223,7 +223,7 @@ export default function AnalyticsCharts({ employees, laborSummary }: AnalyticsCh
         </div>
 
         {/* Stacked status bar */}
-        <div className="space-y-2">
+        <div className="flex-1 flex flex-col justify-center space-y-4 py-2">
           <div className="h-3 w-full rounded-full bg-slate-100 overflow-hidden flex gap-0.5">
             <div
               className="h-full bg-emerald-500 transition-all duration-500"
