@@ -107,6 +107,7 @@ export default function MagicLinkOnboardPage() {
       const fd = new FormData();
       fd.append("file", resized, file.name || "document.jpg");
       fd.append("is_demo_sample", "false");
+      fd.append("magic_token", token);
       const res = await fetch(`${API_URL}/api/ocr`, { method: "POST", body: fd });
       const json = await res.json();
       if (json.data) {

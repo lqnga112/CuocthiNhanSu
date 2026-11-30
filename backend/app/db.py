@@ -7,7 +7,11 @@ from app.config import settings
 
 @contextmanager
 def get_conn() -> Iterator[psycopg.Connection[Any]]:
-    conn = psycopg.connect(settings.database_url, row_factory=dict_row)
+    conn = psycopg.connect(
+        settings.database_url,
+        row_factory=dict_row,
+        connect_timeout=max(1, settings.database_connect_timeout_seconds),
+    )
     try:
         yield conn
     finally:

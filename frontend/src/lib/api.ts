@@ -1,5 +1,6 @@
 export const API_URL = process.env.NEXT_PUBLIC_API_URL || "http://localhost:8000";
 export const DEMO_MODE = process.env.NEXT_PUBLIC_DEMO_MODE === "true";
+export const PUBLIC_REGISTRATION_ENABLED = process.env.NEXT_PUBLIC_PUBLIC_REGISTRATION_ENABLED === "true";
 
 export interface AuthUser {
   id: string;
@@ -11,19 +12,8 @@ export interface AuthUser {
   must_change_password?: boolean;
 }
 
-export function getStoredToken(): string | null {
-  if (typeof window === "undefined") return null;
-  return localStorage.getItem("tf_token");
-}
-
-export function getStoredUser(): AuthUser | null {
-  if (typeof window === "undefined") return null;
-  const raw = localStorage.getItem("tf_user");
-  return raw ? JSON.parse(raw) : null;
-}
-
-export function setAuthSession(token: string, user: AuthUser) {
-  localStorage.setItem("tf_token", token);
+export function setAuthSession(user: AuthUser) {
+  localStorage.removeItem("tf_token");
   localStorage.setItem("tf_user", JSON.stringify(user));
 }
 
@@ -43,9 +33,7 @@ export function setTimeWarpDays(days: number) {
 }
 
 export async function apiFetch<T = unknown>(path: string, options: RequestInit = {}): Promise<T> {
-  const token = getStoredToken();
   const headers = new Headers(options.headers || {});
-  if (token) headers.set("Authorization", `Bearer ${token}`);
   const warp = getTimeWarpDays();
   if (warp > 0) headers.set("X-Time-Warp-Days", String(warp));
   if (!(options.body instanceof FormData) && !headers.has("Content-Type")) {
@@ -60,7 +48,7 @@ export async function apiFetch<T = unknown>(path: string, options: RequestInit =
   if (!res.ok) {
     const err = await res.json().catch(() => ({ detail: res.statusText }));
     const msg = typeof err.detail === "string" ? err.detail : JSON.stringify(err.detail);
-    if (res.status === 401 && !path.startsWith("/api/auth/login")) {
+    if (res.status === 401 && !path.startsWith("/api/auth/")) {
       clearAuthSession();
       if (typeof window !== "undefined") {
         window.dispatchEvent(new CustomEvent("tf-session-expired", { detail: msg }));

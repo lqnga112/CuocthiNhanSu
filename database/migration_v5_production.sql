@@ -2,9 +2,10 @@
 -- TALENTFLOW AI V5 - PRODUCTION UPGRADE MIGRATION (IDEMPOTENT / CLOUD-SAFE)
 -- ============================================================================
 
--- 1. Nâng cấp bảng users: trạng thái khóa/mở tài khoản & yêu cầu đổi mật khẩu lần đầu
+-- 1. Nâng cấp bảng users: trạng thái khóa/mở tài khoản, yêu cầu đổi mật khẩu lần đầu & phiên bản token
 ALTER TABLE users ADD COLUMN IF NOT EXISTS is_active BOOLEAN NOT NULL DEFAULT TRUE;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS must_change_password BOOLEAN NOT NULL DEFAULT FALSE;
+ALTER TABLE users ADD COLUMN IF NOT EXISTS token_version INT NOT NULL DEFAULT 1;
 ALTER TABLE users ADD COLUMN IF NOT EXISTS last_login_at TIMESTAMPTZ;
 
 -- 2. Nâng cấp bảng onboarding_submissions: lưu file đính kèm bảo mật trong DB (hỗ trợ Cloud stateless)

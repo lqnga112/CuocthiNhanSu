@@ -70,11 +70,11 @@ export default function SystemAdminPanel({
               <Server className="w-5 h-5" />
             </div>
             <div className="text-xs space-y-0.5">
-              <div className="font-bold text-slate-900">Chế độ Vận hành Thực tế</div>
+              <div className="font-bold text-slate-900">Môi trường vận hành</div>
               <div className="text-emerald-700 font-semibold">
-                {statusInfo.production_mode ? "Production (Đã tắt Demo Mode)" : "Chế độ Thử nghiệm"}
+                {statusInfo.production_mode ? "Production" : "Thử nghiệm"}
               </div>
-              <div className="text-slate-500">PostgreSQL Bitemporal • RBAC 4 vai trò</div>
+              <div className="text-slate-500">PostgreSQL Bitemporal • RBAC</div>
             </div>
           </div>
 
@@ -83,9 +83,9 @@ export default function SystemAdminPanel({
               <Sparkles className="w-5 h-5" />
             </div>
             <div className="text-xs space-y-0.5">
-              <div className="font-bold text-slate-900">Mô hình AI: {statusInfo.gemini_model}</div>
+              <div className="font-bold text-slate-900">AI: {statusInfo.gemini_model}</div>
               <div className={statusInfo.gemini_configured ? "text-emerald-700 font-semibold" : "text-amber-700 font-semibold"}>
-                {statusInfo.gemini_configured ? "Đã kết nối GEMINI_API_KEY thật" : "Chưa điền GEMINI_API_KEY trong .env (Chạy dự phòng)"}
+                {statusInfo.gemini_configured ? "Đã kết nối API Key" : "Chưa có API Key (Dùng fallback)"}
               </div>
               <div className="text-slate-500">Dự phòng: {statusInfo.gemini_fallback_model}</div>
             </div>
@@ -96,15 +96,15 @@ export default function SystemAdminPanel({
               <Mail className="w-5 h-5" />
             </div>
             <div className="text-xs space-y-0.5">
-              <div className="font-bold text-slate-900">Dịch vụ Gửi Email Nghiệp vụ</div>
+              <div className="font-bold text-slate-900">Dịch vụ Email</div>
               <div className={statusInfo.smtp_configured || statusInfo.resend_configured ? "text-emerald-700 font-semibold" : "text-amber-700 font-semibold"}>
                 {statusInfo.smtp_configured
                   ? `Gmail SMTP (${statusInfo.smtp_user})`
                   : statusInfo.resend_configured
                   ? "Resend API đã kết nối"
-                  : "Chưa điền SMTP_USER/SMTP_PASSWORD (Hỗ trợ Copy Link)"}
+                  : "Chưa cấu hình SMTP (Dùng Copy Link)"}
               </div>
-              <div className="text-slate-500">Gửi Magic Link & Tài khoản nhân viên mới</div>
+              <div className="text-slate-500">Gửi Magic Link & Tài khoản mới</div>
             </div>
           </div>
         </div>
@@ -115,15 +115,15 @@ export default function SystemAdminPanel({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <h2 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-              <Settings className="w-4 h-4 text-blue-600" /> Cấu hình Quy tắc Phê duyệt & Cảnh báo Doanh nghiệp
+              <Settings className="w-4 h-4 text-blue-600" /> Quy tắc phê duyệt & cảnh báo
             </h2>
             <p className="text-xs text-slate-500">
-              Tham số được lưu trực tiếp trong Cơ sở dữ liệu và áp dụng tức thời cho mọi đề xuất hợp đồng / điều chuyển
+              Áp dụng tức thời cho mọi đề xuất hợp đồng & điều chuyển.
             </p>
           </div>
           {user.role !== "director" && (
             <span className="text-xs px-2.5 py-1 rounded-full bg-slate-100 text-slate-600 font-semibold">
-              Chỉ Ban Giám đốc có quyền thay đổi
+              Chỉ Ban Giám đốc được sửa
             </span>
           )}
         </div>
@@ -131,7 +131,7 @@ export default function SystemAdminPanel({
         <div className="grid grid-cols-1 sm:grid-cols-3 gap-4 text-xs items-end">
           <div>
             <label className="block font-semibold text-slate-700 mb-1">
-              Ngưỡng % tăng lương bắt buộc Ban Giám đốc duyệt
+              Ngưỡng % tăng lương Giám đốc duyệt
             </label>
             <input
               type="number"
@@ -143,7 +143,7 @@ export default function SystemAdminPanel({
           </div>
           <div>
             <label className="block font-semibold text-slate-700 mb-1">
-              Tầm nhìn cảnh báo hết hạn HĐ mặc định (ngày)
+              Cảnh báo hết hạn HĐ mặc định (ngày)
             </label>
             <input
               type="number"
@@ -172,7 +172,7 @@ export default function SystemAdminPanel({
               }}
               className="bg-blue-600 hover:bg-blue-700 text-white font-semibold py-2.5 px-4 rounded-xl cursor-pointer transition"
             >
-              Lưu Tham số Hệ thống
+              Lưu cấu hình
             </button>
           )}
         </div>
@@ -182,11 +182,11 @@ export default function SystemAdminPanel({
       <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
         <div className="lg:col-span-4 bg-white p-5 rounded-2xl border border-slate-200 shadow-sm space-y-3.5 h-fit">
           <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-            <Plus className="w-4 h-4 text-emerald-600" /> Cấp Tài khoản Đăng nhập Mới
+            <Plus className="w-4 h-4 text-emerald-600" /> Cấp tài khoản mới
           </h3>
           <div className="space-y-2.5 text-xs">
             <div>
-              <label className="block font-semibold text-slate-600 mb-1">Liên kết Hồ sơ Nhân sự (tùy chọn)</label>
+              <label className="block font-semibold text-slate-600 mb-1">Liên kết nhân sự (tùy chọn)</label>
               <select
                 value={newUserForm.employee_id}
                 onChange={(e) => {
@@ -257,12 +257,12 @@ export default function SystemAdminPanel({
               </div>
             </div>
             <div>
-              <label className="block font-semibold text-slate-600 mb-1">Mật khẩu khởi tạo (để trống = mặc định là 1)</label>
+              <label className="block font-semibold text-slate-600 mb-1">Mật khẩu tạm (trống = tự sinh ngẫu nhiên)</label>
               <input
                 type="text"
                 value={newUserForm.password}
                 onChange={(e) => setNewUserForm({ ...newUserForm, password: e.target.value })}
-                placeholder="Mặc định: 1"
+                placeholder="Để trống để hệ thống tự sinh ngẫu nhiên"
                 className="w-full border border-slate-300 rounded-xl px-3 py-2"
               />
             </div>
@@ -285,95 +285,146 @@ export default function SystemAdminPanel({
             }}
             className="w-full bg-emerald-600 hover:bg-emerald-700 text-white font-semibold py-2.5 rounded-xl text-xs cursor-pointer transition"
           >
-            Tạo Tài khoản Hệ thống
+            Tạo tài khoản
           </button>
 
           {issuedCreds && (
             <div className="p-3.5 rounded-xl bg-emerald-50 border border-emerald-200 text-xs space-y-1.5">
               <div className="font-bold text-emerald-900 flex items-center gap-1.5">
-                <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Thông tin đăng nhập vừa cấp:
+                <CheckCircle2 className="w-4 h-4 text-emerald-600" /> Thông tin cấp tài khoản:
               </div>
               <div>Email: <b>{issuedCreds.email}</b></div>
-              <div>Mật khẩu tạm: <code className="bg-white px-2 py-0.5 rounded border font-bold text-slate-900">{issuedCreds.tempPassword}</code></div>
+              {issuedCreds.tempPassword ? (
+                <div>Mật khẩu tạm: <code className="bg-white px-2 py-0.5 rounded border font-bold text-slate-900">{issuedCreds.tempPassword}</code></div>
+              ) : (
+                <div className="text-emerald-800">Mật khẩu tạm thời đã được gửi qua email bảo mật cho người dùng (không hiển thị công khai).</div>
+              )}
             </div>
           )}
         </div>
 
-        <div className="lg:col-span-8 bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
-          <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex items-center justify-between">
-            <h3 className="font-bold text-sm text-slate-900 flex items-center gap-2">
-              <Users className="w-4 h-4 text-blue-600" /> Danh sách Tài khoản Hệ thống ({usersList.length})
+        <div className="lg:col-span-8 bg-white rounded-xl border border-slate-200/90 shadow-xs overflow-hidden">
+          <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200/80 flex items-center justify-between">
+            <h3 className="font-semibold text-sm text-slate-900 flex items-center gap-2">
+              <Users className="w-4 h-4 text-blue-600" /> Tài khoản Hệ thống ({usersList.length})
             </h3>
             <span className="text-xs text-slate-500 flex items-center gap-1">
-              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Mã hóa mật khẩu chuẩn bcrypt
+              <ShieldCheck className="w-3.5 h-3.5 text-emerald-600" /> Chuẩn bcrypt
             </span>
           </div>
           <div className="overflow-x-auto">
             <table className="w-full text-xs">
-              <thead className="bg-slate-50 text-slate-500 uppercase">
+              <thead className="bg-slate-50/80 border-b border-slate-200/80 text-[11px] font-semibold text-slate-500 uppercase tracking-wider">
                 <tr>
-                  <th className="p-3 text-left">Người dùng</th>
-                  <th className="p-3 text-left">Vai trò</th>
-                  <th className="p-3 text-left">Nhân sự / Phòng ban</th>
-                  <th className="p-3 text-left">Trạng thái</th>
-                  <th className="p-3 text-right">Thao tác quản trị</th>
+                  <th className="py-3 px-4 text-left">Người dùng</th>
+                  <th className="py-3 px-3 text-left">Vai trò</th>
+                  <th className="py-3 px-3 text-left">Đơn vị</th>
+                  <th className="py-3 px-3 text-left">Trạng thái</th>
+                  <th className="py-3 px-4 text-right">Thao tác</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-slate-100">
-                {usersList.map((u) => (
-                  <tr key={u.id} className="hover:bg-slate-50">
-                    <td className="p-3">
-                      <div className="font-bold text-slate-900">{u.full_name}</div>
-                      <div className="text-slate-500">{u.email}</div>
-                    </td>
-                    <td className="p-3 font-semibold text-blue-700">{ROLE_LABELS[u.role] || u.role}</td>
-                    <td className="p-3 text-slate-600">
-                      {u.employee_code ? <b>{u.employee_code}</b> : "—"} {u.department_name ? `• ${u.department_name}` : ""}
-                    </td>
-                    <td className="p-3">
-                      <span className={`px-2 py-0.5 rounded-full font-bold ${u.is_active ? "bg-emerald-100 text-emerald-700" : "bg-red-100 text-red-700"}`}>
-                        {u.is_active ? "Đang hoạt động" : "Đã khóa"}
-                      </span>
-                    </td>
-                    <td className="p-3 text-right space-x-1.5 whitespace-nowrap">
-                      <button
-                        onClick={async () => {
-                          try {
-                            const r = await apiFetch<any>(`/api/users/${u.id}/reset-password`, {
-                              method: "POST",
-                              body: JSON.stringify({}),
-                            });
-                            setIssuedCreds({ email: r.email, tempPassword: r.temporary_password });
-                            showToast(`Đã cấp lại mật khẩu tạm cho ${r.email}`);
-                          } catch (e: unknown) {
-                            showToast(e instanceof Error ? e.message : "Không thể đặt lại mật khẩu");
-                          }
-                        }}
-                        className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-semibold cursor-pointer"
-                      >
-                        <KeyRound className="w-3 h-3" /> Cấp lại MK
-                      </button>
-                      {u.id !== user.id && (
+                {usersList.map((u) => {
+                  const shortRole =
+                    u.role === "hr_admin"
+                      ? "Chuyên viên HR"
+                      : ROLE_LABELS[u.role] || u.role;
+                  const cleanName = (u.full_name || "").replace(/\s*\([^)]*\)$/, "");
+                  return (
+                    <tr key={u.id} className="hover:bg-slate-50/70 transition-colors">
+                      <td className="py-3 px-4">
+                        <div className="font-semibold text-slate-900 whitespace-nowrap">{cleanName}</div>
+                        <div className="text-slate-500 text-[11px]">{u.email}</div>
+                      </td>
+                      <td className="py-3 px-3 font-medium text-blue-700 whitespace-nowrap">
+                        {u.id !== user.id && (user.role === "director" || u.role !== "director") ? (
+                          <select
+                            value={u.role}
+                            onChange={async (e) => {
+                              const nextRole = e.target.value;
+                              try {
+                                const r = await apiFetch<any>(`/api/users/${u.id}/role`, {
+                                  method: "PATCH",
+                                  body: JSON.stringify({ role: nextRole }),
+                                });
+                                await loadAdminData();
+                                showToast(r.message || "Đã cập nhật vai trò.");
+                              } catch (err: unknown) {
+                                showToast(err instanceof Error ? err.message : "Không thể đổi vai trò");
+                              }
+                            }}
+                            className="bg-slate-50 border border-slate-200 rounded-lg px-2 py-1 text-xs font-medium text-blue-700 cursor-pointer focus:outline-none focus:border-blue-500"
+                          >
+                            <option value="employee">Nhân viên</option>
+                            <option value="dept_manager">Trưởng phòng</option>
+                            <option value="hr_admin">Chuyên viên HR</option>
+                            {user.role === "director" && <option value="director">Ban Giám đốc</option>}
+                          </select>
+                        ) : (
+                          shortRole
+                        )}
+                      </td>
+                      <td className="py-3 px-3 text-slate-600 max-w-[170px]">
+                        {u.employee_code || u.department_name ? (
+                          <div className="truncate" title={`${u.employee_code || ""} ${u.department_name || ""}`}>
+                            {u.employee_code && <span className="font-semibold text-slate-800">{u.employee_code}</span>}
+                            {u.employee_code && u.department_name ? " • " : ""}
+                            {u.department_name || ""}
+                          </div>
+                        ) : (
+                          "—"
+                        )}
+                      </td>
+                      <td className="py-3 px-3 whitespace-nowrap">
+                        <span
+                          className={`inline-flex items-center gap-1.5 whitespace-nowrap px-2.5 py-0.5 rounded-full text-[11px] font-semibold ${
+                            u.is_active ? "bg-emerald-50 text-emerald-700 border border-emerald-200/80" : "bg-rose-50 text-rose-700 border border-rose-200/80"
+                          }`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${u.is_active ? "bg-emerald-500" : "bg-rose-500"}`} />
+                          {u.is_active ? "Đang hoạt động" : "Đã khóa"}
+                        </span>
+                      </td>
+                      <td className="py-3 px-4 text-right space-x-1.5 whitespace-nowrap">
                         <button
                           onClick={async () => {
                             try {
-                              await apiFetch(`/api/users/${u.id}/toggle-active`, { method: "PATCH" });
-                              await loadAdminData();
-                              showToast("Đã cập nhật trạng thái tài khoản.");
+                              const r = await apiFetch<any>(`/api/users/${u.id}/reset-password`, {
+                                method: "POST",
+                                body: JSON.stringify({}),
+                              });
+                              setIssuedCreds({ email: r.email, tempPassword: r.temporary_password });
+                              showToast(`Đã cấp lại mật khẩu tạm cho ${r.email}`);
                             } catch (e: unknown) {
-                              showToast(e instanceof Error ? e.message : "Không thể khóa/mở khóa");
+                              showToast(e instanceof Error ? e.message : "Không thể đặt lại mật khẩu");
                             }
                           }}
-                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-semibold cursor-pointer ${
-                            u.is_active ? "bg-red-50 hover:bg-red-100 text-red-700" : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
-                          }`}
+                          className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-slate-700 font-medium cursor-pointer transition"
                         >
-                          {u.is_active ? <><Lock className="w-3 h-3" /> Khóa</> : <><Unlock className="w-3 h-3" /> Mở</>}
+                          <KeyRound className="w-3 h-3" /> Cấp MK
                         </button>
-                      )}
-                    </td>
-                  </tr>
-                ))}
+                        {u.id !== user.id && (
+                          <button
+                            onClick={async () => {
+                              try {
+                                await apiFetch(`/api/users/${u.id}/toggle-active`, { method: "PATCH" });
+                                await loadAdminData();
+                                showToast("Đã cập nhật trạng thái tài khoản.");
+                              } catch (e: unknown) {
+                                showToast(e instanceof Error ? e.message : "Không thể khóa/mở khóa");
+                              }
+                            }}
+                            className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-lg font-medium cursor-pointer transition ${
+                              u.is_active ? "bg-rose-50 hover:bg-rose-100 text-rose-700" : "bg-emerald-50 hover:bg-emerald-100 text-emerald-700"
+                            }`}
+                          >
+                            {u.is_active ? <><Lock className="w-3 h-3" /> Khóa</> : <><Unlock className="w-3 h-3" /> Mở</>}
+                          </button>
+                        )}
+                      </td>
+                    </tr>
+                  );
+                })}
               </tbody>
             </table>
           </div>

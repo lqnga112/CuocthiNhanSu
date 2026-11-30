@@ -7,7 +7,7 @@ from fastapi import APIRouter, Depends, File, Form, HTTPException, UploadFile
 from pydantic import BaseModel
 from app.config import settings
 from app.db import get_conn, write_audit_log
-from app.security import get_current_user, hash_password, require_roles
+from app.security import generate_temporary_password, get_current_user, hash_password, require_roles
 from app.services.email_service import send_magic_link_email, send_welcome_account_email
 from app.services.ocr_service import extract_document_with_gemini, validate_cccd_deep
 
@@ -86,7 +86,7 @@ class RejectSubmissionRequest(BaseModel):
 
 
 @router.post("/onboarding/magic-link")
-def create_magic_link(body: MagicLinkCreateRequest, user: dict[str, Any] = Depends(require_roles("hr_admin"))):
+def create_magic_link(body: MagicLinkCreateRequest, user: dict[str, Any] = Depends(require_roles("hr_admin", "director"))):
     raw_token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
@@ -159,10 +159,34 @@ def verify_magic_link(raw_token: str):
 async def ocr_fallback_endpoint(
     file: UploadFile = File(...),
     is_demo_sample: bool = Form(default=False),
+    magic_token: str = Form(...),
 ):
     _check_rate_limit("ocr_global", max_calls=30, window_seconds=60)
-    content = await file.read()
+    token_hash = hashlib.sha256(magic_token.encode("utf-8")).hexdigest()
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT expires_at, used_at FROM onboarding_tokens WHERE token_hash = %s",
+            (token_hash,),
+        )
+        token_row = cur.fetchone()
+    if not token_row or token_row["used_at"] is not None or token_row["expires_at"] < datetime.now(timezone.utc):
+        raise HTTPException(status_code=400, detail="Liên kết tiếp nhận không hợp lệ hoặc đã hết hạn.")
+
+    max_bytes = 3_500_000
+    content = await file.read(max_bytes + 1)
+    if len(content) > max_bytes:
+        raise HTTPException(status_code=413, detail="Tệp OCR vượt quá dung lượng cho phép (tối đa 3.5MB).")
     mime = file.content_type or "image/jpeg"
+    if mime not in {"image/jpeg", "image/png", "image/webp", "application/pdf"}:
+        raise HTTPException(status_code=415, detail="Định dạng OCR không được hỗ trợ.")
+    signatures = {
+        "image/jpeg": content.startswith(b"\xff\xd8\xff"),
+        "image/png": content.startswith(b"\x89PNG\r\n\x1a\n"),
+        "image/webp": content.startswith(b"RIFF") and content[8:12] == b"WEBP",
+        "application/pdf": content.startswith(b"%PDF-"),
+    }
+    if not signatures[mime]:
+        raise HTTPException(status_code=415, detail="Nội dung tệp không khớp định dạng đã khai báo.")
     result = extract_document_with_gemini(content, mime, is_demo_sample=is_demo_sample)
     data = result.get("data", {})
     cccd_check = validate_cccd_deep(data.get("national_id", ""), data.get("dob"), data.get("gender"))
@@ -193,6 +217,10 @@ def submit_onboarding(raw_token: str, body: OnboardingSubmitRequest):
         tok = cur.fetchone()
         if not tok or tok["used_at"] is not None or tok["expires_at"] < now:
             raise HTTPException(status_code=400, detail="Liên kết tiếp nhận không hợp lệ hoặc đã hết hạn.")
+        submitted_email = body.email.strip().lower()
+        token_email = (tok["email"] or "").strip().lower()
+        if submitted_email != token_email:
+            raise HTTPException(status_code=400, detail="Email hồ sơ phải trùng với email trên liên kết tiếp nhận.")
 
         cur.execute(
             """
@@ -216,7 +244,7 @@ def submit_onboarding(raw_token: str, body: OnboardingSubmitRequest):
                 body.issue_date if body.issue_date and body.issue_date != "Chưa đủ dữ liệu" else None,
                 body.id_expiry_date if body.id_expiry_date and body.id_expiry_date != "Chưa đủ dữ liệu" else None,
                 body.phone,
-                body.email.strip().lower(),
+                token_email,
                 body.bank_account,
                 body.education,
                 body.extraction_source,
@@ -287,7 +315,7 @@ def get_submission_attachment(submission_id: str, user: dict[str, Any] = Depends
 def reject_submission(
     submission_id: str,
     body: RejectSubmissionRequest,
-    user: dict[str, Any] = Depends(require_roles("hr_admin")),
+    user: dict[str, Any] = Depends(require_roles("hr_admin", "director")),
 ):
     if not body.reject_reason.strip():
         raise HTTPException(status_code=400, detail="Vui lòng nhập lý do từ chối hồ sơ.")
@@ -358,7 +386,7 @@ def reject_submission(
 
 
 @router.post("/onboarding/submissions/{submission_id}/approve")
-def approve_submission(submission_id: str, user: dict[str, Any] = Depends(require_roles("hr_admin"))):
+def approve_submission(submission_id: str, user: dict[str, Any] = Depends(require_roles("hr_admin", "director"))):
     """
     Khép kín tiếp nhận nhân sự thật:
     1. Tạo mã nhân sự GTS-xxx + Đợt làm việc 1 + Quá trình công tác ban đầu.
@@ -463,16 +491,16 @@ def approve_submission(submission_id: str, user: dict[str, Any] = Depends(requir
             ),
         )
 
-        # Tự động cấp Tài khoản đăng nhập nội bộ cho nhân sự mới (mật khẩu mặc định: 1)
+        # Tự động cấp Tài khoản đăng nhập nội bộ cho nhân sự mới (mật khẩu tạm ngẫu nhiên)
         temp_password = None
         cur.execute("SELECT id FROM users WHERE email = %s", (emp_email,))
         existing_u = cur.fetchone()
         if not existing_u:
-            temp_password = "1"
+            temp_password = generate_temporary_password()
             cur.execute(
                 """
-                INSERT INTO users (email, password_hash, full_name, role, department_id, employee_id, is_active, must_change_password)
-                VALUES (%s, %s, %s, 'employee', %s, %s, TRUE, TRUE)
+                INSERT INTO users (email, password_hash, full_name, role, department_id, employee_id, is_active, must_change_password, token_version)
+                VALUES (%s, %s, %s, 'employee', %s, %s, TRUE, TRUE, 1)
                 RETURNING id
                 """,
                 (emp_email, hash_password(temp_password), sub["full_name"], dept_id, emp["id"]),
@@ -517,7 +545,7 @@ def approve_submission(submission_id: str, user: dict[str, Any] = Depends(requir
         "employee_code": emp_code,
         "contract_code": contract_code,
         "account_email": emp_email,
-        "temporary_password": temp_password,
+        "temporary_password": temp_password if settings.demo_mode else None,
         "email_status": email_status,
         "status": "approved",
     }

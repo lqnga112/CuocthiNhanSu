@@ -115,6 +115,63 @@ export function formatVND(amount: number | string | null | undefined): string {
   return n.toLocaleString("vi-VN") + " VNĐ";
 }
 
+const VN_DIGITS = ["không", "một", "hai", "ba", "bốn", "năm", "sáu", "bảy", "tám", "chín"];
+
+function readThreeDigits(num: number, showZeroHundreds: boolean): string {
+  const hundreds = Math.floor(num / 100);
+  const tens = Math.floor((num % 100) / 10);
+  const ones = num % 10;
+  const parts: string[] = [];
+
+  if (hundreds > 0 || showZeroHundreds) {
+    parts.push(`${VN_DIGITS[hundreds]} trăm`);
+  }
+  if (tens > 1) {
+    parts.push(`${VN_DIGITS[tens]} mươi`);
+    if (ones === 1) parts.push("mốt");
+    else if (ones === 4) parts.push("tư");
+    else if (ones === 5) parts.push("lăm");
+    else if (ones > 0) parts.push(VN_DIGITS[ones]);
+  } else if (tens === 1) {
+    parts.push("mười");
+    if (ones === 5) parts.push("lăm");
+    else if (ones > 0) parts.push(VN_DIGITS[ones]);
+  } else if (ones > 0) {
+    if (hundreds > 0 || showZeroHundreds) parts.push("linh");
+    parts.push(VN_DIGITS[ones]);
+  }
+  return parts.join(" ");
+}
+
+/** Đọc số tiền VNĐ thành chữ tiếng Việt chuẩn (VD: 15000000 -> "Mười lăm triệu đồng"). */
+export function numberToVietnameseWords(amount: number | string | null | undefined): string {
+  if (amount === null || amount === undefined || amount === "") return "";
+  const raw = Math.floor(Math.abs(Number(amount)));
+  if (Number.isNaN(raw)) return "";
+  if (raw === 0) return "Không đồng";
+
+  const units = ["", "nghìn", "triệu", "tỷ", "nghìn tỷ", "triệu tỷ"];
+  const groups: number[] = [];
+  let n = raw;
+  while (n > 0) {
+    groups.push(n % 1000);
+    n = Math.floor(n / 1000);
+  }
+
+  const parts: string[] = [];
+  for (let i = groups.length - 1; i >= 0; i--) {
+    const g = groups[i];
+    if (g === 0) continue;
+    const showZeroHundreds = i < groups.length - 1;
+    const text = readThreeDigits(g, showZeroHundreds);
+    parts.push(units[i] ? `${text} ${units[i]}` : text);
+  }
+
+  const joined = parts.join(" ").replace(/\s+/g, " ").trim();
+  const prefix = Number(amount) < 0 ? "Âm " : "";
+  return prefix + joined.charAt(0).toUpperCase() + joined.slice(1) + " đồng";
+}
+
 export function formatApprovalPayload(
   rawPayload: Record<string, any> | string | null | undefined,
   departments: { id: string; name: string }[],

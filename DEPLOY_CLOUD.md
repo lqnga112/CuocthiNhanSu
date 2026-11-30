@@ -28,6 +28,9 @@ Kiến trúc Cloud khuyến nghị (Miễn phí / Ổn định cao, HTTPS đầy
    - `SMTP_PASSWORD`: Mật khẩu ứng dụng Gmail 16 ký tự (*Google Account -> Security -> 2-Step Verification -> App passwords*)
    - `FRONTEND_URL`: Link Vercel của bạn ở Bước 3 (VD: `https://talentflow-gts.vercel.app`)
    - `ALLOWED_ORIGINS`: `https://talentflow-gts.vercel.app`
+   - `APP_ENV`: `production`; `JWT_SECRET`: chuỗi ngẫu nhiên tối thiểu 32 ký tự (Blueprint tự sinh)
+   - `AUTH_COOKIE_SECURE`: `true`; `AUTH_COOKIE_SAMESITE`: `none` khi frontend và API ở hai domain
+   - `PUBLIC_REGISTRATION_ENABLED`: `false`
 4. Kiểm tra `https://<ten-api>.onrender.com/health` trả về `{"status": "ok", "production_mode": true, "ai_model": "gemini-3.8-flash"}`.
 
 ---
@@ -37,4 +40,5 @@ Kiến trúc Cloud khuyến nghị (Miễn phí / Ổn định cao, HTTPS đầy
 2. Thêm 2 biến môi trường:
    - `NEXT_PUBLIC_API_URL`: `https://<ten-api>.onrender.com` (không có dấu `/` ở cuối)
    - `NEXT_PUBLIC_DEMO_MODE`: `false`
+   - `NEXT_PUBLIC_PUBLIC_REGISTRATION_ENABLED`: `false`
 3. Bấm **Deploy** -> Sau khi có domain `https://...vercel.app`, quay lại Render cập nhật đúng `FRONTEND_URL` để link Magic Link gửi qua email trỏ thẳng về domain thật!

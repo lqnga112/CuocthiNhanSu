@@ -1,6 +1,7 @@
 "use client";
 
 import { CheckCircle2, FileDown, Printer, X } from "lucide-react";
+import { numberToVietnameseWords } from "@/lib/labels";
 
 export interface A4ContractPreviewData {
   contract_code: string;
@@ -122,7 +123,13 @@ export default function ContractPreviewModal({
           </h4>
           <ul className="list-disc pl-5 space-y-1">
             <li>
-              Mức lương chính thỏa thuận: <b className="text-slate-950">{data.salary_formatted} / tháng</b>.
+              Mức lương chính thỏa thuận: <b className="text-slate-950">{data.salary_formatted} / tháng</b>
+              {!String(data.salary_formatted || "").includes("*") && (() => {
+                const digits = Number(String(data.salary_formatted || "").replace(/\D/g, ""));
+                const words = digits > 0 ? numberToVietnameseWords(digits) : "";
+                return words ? <span className="text-slate-600 italic"> (Bằng chữ: {words})</span> : null;
+              })()}
+              .
             </li>
             <li>
               Chế độ BHXH, BHYT, BHTN, thời giờ làm việc và nghỉ ngơi thực hiện theo quy định của Bộ luật Lao động 45/2019/QH14 và Nội quy lao động Công ty.

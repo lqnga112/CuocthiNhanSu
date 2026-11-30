@@ -1,4 +1,4 @@
-# Dependencies
+# TalentFlow local dependencies
 node_modules/
 /.pnp
 .pnp.js
@@ -8,6 +8,7 @@ node_modules/
 out/
 build/
 dist/
+*.tsbuildinfo
 
 # Python virtual environments & bytecode
 __pycache__/
@@ -35,6 +36,7 @@ htmlcov/
 .env.development.local
 .env.test.local
 .env.production.local
+.env.*.local
 *.pem
 *.key
 
@@ -42,6 +44,10 @@ htmlcov/
 storage_private/
 *.log
 logs/
+database/pgdata/
+*.pid
+*.dump
+*.backup
 
 # IDE & OS
 .DS_Store

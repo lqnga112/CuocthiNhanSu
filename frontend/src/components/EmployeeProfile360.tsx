@@ -17,6 +17,7 @@ import {
   FileDown, History, Lock, PenTool, RefreshCw, ShieldAlert, UserX,
 } from "lucide-react";
 import SignatureModal from "@/components/SignatureModal";
+import MoneyInput from "@/components/MoneyInput";
 
 interface EmployeeProfile360Props {
   user: AuthUser;
@@ -518,11 +519,9 @@ export default function EmployeeProfile360({
                     )}
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">Mức lương chính thức (VNĐ)</label>
-                      <input
-                        type="number"
+                      <MoneyInput
                         value={probEvalForm.official_salary}
-                        onChange={(e) => setProbEvalForm({ ...probEvalForm, official_salary: Number(e.target.value) })}
-                        className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                        onChange={(val) => setProbEvalForm({ ...probEvalForm, official_salary: val })}
                       />
                     </div>
                     <div>
@@ -641,20 +640,16 @@ export default function EmployeeProfile360({
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Mức lương hợp đồng (VNĐ)</label>
-                  <input
-                    type="number"
+                  <MoneyInput
                     value={contractForm.salary}
-                    onChange={(e) => setContractForm({ ...contractForm, salary: Number(e.target.value) })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                    onChange={(val) => setContractForm({ ...contractForm, salary: val })}
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Lương chính thức tham chiếu (Điều 26)</label>
-                  <input
-                    type="number"
+                  <MoneyInput
                     value={contractForm.base_salary_reference}
-                    onChange={(e) => setContractForm({ ...contractForm, base_salary_reference: Number(e.target.value) })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                    onChange={(val) => setContractForm({ ...contractForm, base_salary_reference: val })}
                   />
                 </div>
                 <div>
@@ -988,12 +983,11 @@ export default function EmployeeProfile360({
                   onChange={(e) => setMovForm({ ...movForm, level_name: e.target.value })}
                   className="border border-slate-300 rounded-lg px-3 py-2"
                 />
-                <input
-                  type="number"
+                <MoneyInput
                   placeholder="Mức lương mới"
                   value={movForm.salary}
-                  onChange={(e) => setMovForm({ ...movForm, salary: Number(e.target.value) })}
-                  className="border border-slate-300 rounded-lg px-3 py-2"
+                  onChange={(val) => setMovForm({ ...movForm, salary: val })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2"
                 />
                 <input
                   type="date"

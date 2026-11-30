@@ -144,10 +144,21 @@ def ask_hr_legal_copilot(body: CopilotAskRequest, user: dict[str, Any] = Depends
             for c in cur.fetchall():
                 contracts_by_emp.setdefault(str(c["employee_id"]), []).append(c)
 
-        cur.execute("SELECT COUNT(*) AS cnt FROM approval_requests WHERE status = 'pending'")
+        cur.execute("SELECT COUNT(*) AS cnt FROM approval_requests WHERE status = 'pending' AND target_employee_id::text = ANY(%s)", (emp_ids,))
         pending_approvals = int(cur.fetchone()["cnt"])
-        cur.execute("SELECT COUNT(*) AS cnt FROM onboarding_submissions WHERE status = 'pending'")
-        pending_onboard = int(cur.fetchone()["cnt"])
+        if user["role"] in ("hr_admin", "director"):
+            cur.execute("SELECT COUNT(*) AS cnt FROM onboarding_submissions WHERE status = 'pending'")
+            pending_onboard = int(cur.fetchone()["cnt"])
+        elif user["role"] == "dept_manager":
+            cur.execute(
+                """SELECT COUNT(*) AS cnt FROM onboarding_submissions s
+                   JOIN onboarding_tokens t ON t.id = s.token_id
+                   WHERE s.status = 'pending' AND t.target_department_id = %s""",
+                (user.get("department_id"),),
+            )
+            pending_onboard = int(cur.fetchone()["cnt"])
+        else:
+            pending_onboard = 0
 
     det_answer, refs = _deterministic_hr_answer(q, employees, contracts_by_emp, pending_approvals, pending_onboard, rb)
 

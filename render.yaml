@@ -8,6 +8,14 @@ services:
     envVars:
       - key: DEMO_MODE
         value: "false"
+      - key: APP_ENV
+        value: production
+      - key: PUBLIC_REGISTRATION_ENABLED
+        value: "false"
+      - key: AUTH_COOKIE_SECURE
+        value: "true"
+      - key: AUTH_COOKIE_SAMESITE
+        value: none
       - key: GEMINI_MODEL
         value: gemini-3.8-flash
       - key: GEMINI_FALLBACK_MODEL

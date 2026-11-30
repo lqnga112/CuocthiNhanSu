@@ -289,7 +289,7 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
                 (leave_d, leave_d, leave_d, emp_id),
             )
             cur.execute("UPDATE employees SET current_status = 'resigned', updated_at = NOW() WHERE id = %s", (emp_id,))
-            cur.execute("UPDATE users SET is_active = FALSE WHERE employee_id = %s", (emp_id,))
+            cur.execute("UPDATE users SET is_active = FALSE, token_version = COALESCE(token_version, 1) + 1 WHERE employee_id = %s", (emp_id,))
             nda_end = leave_d + timedelta(days=30 * int(payload.get("nda_months", 12)))
             cur.execute(
                 "INSERT INTO nda_tracking (employee_id, period_id, start_date, end_date, status) VALUES (%s, %s, %s, %s, 'active')",
