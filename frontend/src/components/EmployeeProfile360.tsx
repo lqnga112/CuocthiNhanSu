@@ -1220,12 +1220,15 @@ export default function EmployeeProfile360({
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Cấp bậc mới</label>
-                  <input
-                    placeholder="Level (Junior/Middle/Senior)"
+                  <select
                     value={movForm.level_name}
                     onChange={(e) => setMovForm({ ...movForm, level_name: e.target.value })}
-                    className="w-full border border-slate-300 rounded-lg px-3 py-2"
-                  />
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  >
+                    {["Intern", "Fresher", "Junior", "Middle", "Senior", "Lead", "Manager", "Director", "C-Level"].map((lv) => (
+                      <option key={lv} value={lv}>{lv}</option>
+                    ))}
+                  </select>
                 </div>
                 <div>
                   <div className="flex items-center justify-between mb-1">
