@@ -100,8 +100,8 @@ export default function MagicLinkOnboardPage() {
       return;
     }
 
-    // 2. Fallback: Resize 1600px rồi gọi Gemini 3.8 Flash thật (không lưu cache PII)
-    setStatusMsg("Không nhận diện được mã QR. Đang tối ưu ảnh và trích xuất bằng AI Gemini 3.8 Flash...");
+    // 2. Fallback: Resize 1600px rồi gọi AI OCR Vision thật (không lưu cache PII)
+    setStatusMsg("Không nhận diện được mã QR. Đang tối ưu ảnh và trích xuất bằng AI OCR Vision...");
     try {
       const resized = file.type.startsWith("image/") ? await resizeImageForUpload(file, 1600) : file;
       const fd = new FormData();
@@ -131,7 +131,7 @@ export default function MagicLinkOnboardPage() {
         setSource("manual");
         setStatusMsg(json.warning);
       } else {
-        setStatusMsg("Gemini 3.8 Flash đã điền tự động thông tin. Vui lòng kiểm tra kỹ trước khi xác nhận nộp.");
+        setStatusMsg("AI đã điền tự động thông tin. Vui lòng kiểm tra kỹ trước khi xác nhận nộp.");
       }
     } catch {
       setSource("manual");
@@ -212,7 +212,7 @@ export default function MagicLinkOnboardPage() {
               <FileUp className="w-5 h-5 text-blue-600" /> Bước 1: Tải ảnh Căn cước công dân / Hồ sơ
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Hệ thống ưu tiên giải mã QR trực tiếp trên trình duyệt; trường hợp ảnh mờ mới sử dụng AI Gemini 3.8 Flash. Ảnh gốc được xóa tự động ngay sau khi HR đối chiếu xong.
+              Hệ thống ưu tiên giải mã QR trực tiếp trên trình duyệt; trường hợp ảnh mờ mới sử dụng AI OCR Vision. Ảnh gốc được xóa tự động ngay sau khi HR đối chiếu xong.
             </p>
           </div>
           <label className="flex flex-col items-center justify-center border-2 border-dashed border-blue-300 rounded-xl p-6 cursor-pointer hover:bg-blue-50 transition">

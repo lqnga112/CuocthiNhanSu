@@ -62,7 +62,7 @@ export const EDU_LEVEL_LABELS: Record<string, string> = {
 
 export const EXTRACTION_SOURCE_LABELS: Record<string, string> = {
   qr: "Quét mã QR CCCD",
-  gemini: "Trích xuất AI (Gemini)",
+  gemini: "Trích xuất AI",
   manual: "Nhập thủ công",
 };
 
@@ -208,13 +208,21 @@ export function formatApprovalPayload(
       value: `${CONTRACT_TYPE_LABELS[payload.official_contract_type] || payload.official_contract_type} (${dur})`,
     });
   }
+  if (payload.from_department_id) {
+    const fd = departments.find((x) => x.id === payload.from_department_id);
+    const fp = payload.from_position_id ? positions.find((x) => x.id === payload.from_position_id) : null;
+    items.push({
+      label: "Từ phòng ban / vị trí",
+      value: `${fd ? fd.name : "Hiện tại"}${fp ? ` • ${fp.title}` : ""}${payload.from_level_name ? ` (${payload.from_level_name})` : ""}`,
+    });
+  }
   if (payload.department_id) {
     const d = departments.find((x) => x.id === payload.department_id);
-    items.push({ label: "Phòng ban", value: d ? d.name : "Theo hồ sơ" });
+    items.push({ label: payload.from_department_id ? "Sang phòng ban mới" : "Phòng ban", value: d ? d.name : "Theo hồ sơ" });
   }
   if (payload.position_id) {
     const p = positions.find((x) => x.id === payload.position_id);
-    items.push({ label: "Chức danh / Vị trí", value: p ? p.title : "Theo hồ sơ" });
+    items.push({ label: payload.from_position_id ? "Sang vị trí mới" : "Chức danh / Vị trí", value: p ? p.title : "Theo hồ sơ" });
   }
   if (payload.level_name) items.push({ label: "Cấp bậc", value: String(payload.level_name) });
   if (payload.salary !== undefined) items.push({ label: "Mức lương đề xuất", value: formatVND(payload.salary) });

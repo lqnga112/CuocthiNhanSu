@@ -2,7 +2,7 @@ from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
-from app.routers import approvals, auth, contracts, copilot, movements, offboarding, onboarding
+from app.routers import approvals, auth, contracts, copilot, legal_watchdog, movements, offboarding, onboarding
 
 app = FastAPI(title="TalentFlow AI — Production API (V5)", version="5.0.0")
 
@@ -37,6 +37,7 @@ app.include_router(movements.router)
 app.include_router(offboarding.router)
 app.include_router(approvals.router)
 app.include_router(copilot.router)
+app.include_router(legal_watchdog.router)
 
 
 @app.get("/health")

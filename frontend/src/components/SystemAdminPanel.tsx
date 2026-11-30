@@ -83,11 +83,11 @@ export default function SystemAdminPanel({
               <Sparkles className="w-5 h-5" />
             </div>
             <div className="text-xs space-y-0.5">
-              <div className="font-bold text-slate-900">AI: {statusInfo.gemini_model}</div>
+              <div className="font-bold text-slate-900">AI Trợ lý & Thẩm định</div>
               <div className={statusInfo.gemini_configured ? "text-emerald-700 font-semibold" : "text-amber-700 font-semibold"}>
-                {statusInfo.gemini_configured ? "Đã kết nối API Key" : "Chưa có API Key (Dùng fallback)"}
+                {statusInfo.gemini_configured ? "Đang hoạt động (Trực tuyến)" : "Chế độ dự phòng"}
               </div>
-              <div className="text-slate-500">Dự phòng: {statusInfo.gemini_fallback_model}</div>
+              <div className="text-slate-500">Cơ chế: Tự động đối chiếu</div>
             </div>
           </div>
 

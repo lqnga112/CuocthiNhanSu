@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, FileDown, Printer, X } from "lucide-react";
+import { CheckCircle2, FileDown, PenTool, Printer, X } from "lucide-react";
 import { numberToVietnameseWords } from "@/lib/labels";
 
 export interface A4ContractPreviewData {
@@ -25,12 +25,16 @@ interface ContractPreviewModalProps {
   data: A4ContractPreviewData;
   onClose: () => void;
   onDownloadDocx: () => Promise<void>;
+  canSign?: boolean;
+  onSignNow?: () => void;
 }
 
 export default function ContractPreviewModal({
   data,
   onClose,
   onDownloadDocx,
+  canSign,
+  onSignNow,
 }: ContractPreviewModalProps) {
   const isAddendum = data.contract_code.startsWith("PL-");
 
@@ -41,7 +45,15 @@ export default function ContractPreviewModal({
         <div className="text-sm font-semibold">
           Xem trước Văn bản Chuẩn A4 — <span className="text-indigo-300">{data.contract_code}</span>
         </div>
-        <div className="flex items-center gap-2">
+        <div className="flex items-center gap-2 flex-wrap">
+          {canSign && onSignNow && (
+            <button
+              onClick={onSignNow}
+              className="inline-flex items-center gap-1.5 px-3.5 py-1.5 rounded-lg bg-emerald-600 hover:bg-emerald-500 text-xs font-bold cursor-pointer transition"
+            >
+              <PenTool className="w-3.5 h-3.5" /> Ký Hợp đồng Điện tử ngay
+            </button>
+          )}
           <button
             onClick={() => window.print()}
             className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold cursor-pointer transition"

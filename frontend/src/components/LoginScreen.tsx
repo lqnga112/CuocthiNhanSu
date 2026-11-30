@@ -81,7 +81,7 @@ export default function LoginScreen({ demoAccounts, publicRegistrationEnabled, o
             { icon: FileCheck2, title: "Deterministic Legal Engine", desc: "Kiểm tra Điều 20, 25, 26 BLLĐ 2019 & tóm tắt Contract Diff." },
             { icon: Clock, title: "Bitemporal Time Travel", desc: "Tra cứu chính xác trạng thái nhân sự tại bất kỳ ngày quá khứ nào." },
             { icon: ShieldCheck, title: "Bảo mật Nghị định 13", desc: "PII Masking tầng DB, Storage private & Audit Log bất biến." },
-            { icon: Sparkles, title: "Magic Link + QR / Gemini 3.8", desc: "Đọc QR trên ảnh gốc trước resize, AI fallback & form nhập tay." },
+            { icon: Sparkles, title: "Magic Link + QR / AI Vision", desc: "Đọc QR trên ảnh gốc trước resize, AI fallback & form nhập tay." },
           ].map((item, i) => (
             <div
               key={i}
@@ -97,7 +97,7 @@ export default function LoginScreen({ demoAccounts, publicRegistrationEnabled, o
         </div>
 
         <div className="text-xs text-slate-400 relative z-10">
-          Hệ thống Quản trị Nhân sự Nội bộ • GTS Việt Nam • Tích hợp Google Gemini 3.8 Flash & PostgreSQL Bitemporal
+          Hệ thống Quản trị Nhân sự Nội bộ • GTS Việt Nam • Tích hợp AI Compliance & PostgreSQL Bitemporal
         </div>
       </div>
 

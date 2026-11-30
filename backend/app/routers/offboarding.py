@@ -113,7 +113,12 @@ def employee_request_resignation(body: CheckNoticeRequest, user: dict[str, Any] 
             )
         write_audit_log(
             cur, user["sub"], user["role"], "EMPLOYEE_RESIGNATION_REQUEST", "employee", body.employee_id,
-            {"proposed_leave_date": body.proposed_leave_date.isoformat(), "notice_check": notice_check["message"]},
+            {
+                "proposed_leave_date": body.proposed_leave_date.isoformat(),
+                "leave_reason": body.leave_reason,
+                "notice_check": notice_check["message"],
+                "is_compliant": notice_check["is_compliant"],
+            },
         )
         conn.commit()
     return {"status": "submitted", "notice_check": notice_check}

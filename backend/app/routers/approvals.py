@@ -397,7 +397,9 @@ def get_metadata():
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("SELECT id, code, name FROM departments ORDER BY code")
         depts = cur.fetchall()
-        cur.execute("SELECT id, code, title, required_education_level, is_management_role FROM positions ORDER BY code")
+        cur.execute(
+            "SELECT id, code, title, department_id, required_education_level, is_management_role FROM positions ORDER BY department_id, code"
+        )
         positions = cur.fetchall()
         cur.execute("SELECT key, value, description FROM system_configs")
         configs = cur.fetchall()

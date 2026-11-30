@@ -4,9 +4,93 @@ from typing import Any
 from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.db import get_conn, write_audit_log
-from app.security import require_roles
+from app.security import get_current_user, get_system_date, require_roles
 
 router = APIRouter(prefix="/api/movements", tags=["movements"])
+
+
+@router.get("/salary-suggestion")
+def suggest_salary(
+    position_id: str,
+    level_name: str = "Middle",
+    employee_id: str | None = None,
+    user: dict[str, Any] = Depends(get_current_user),
+):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, code, title, required_education_level, is_management_role FROM positions WHERE id = %s",
+            (position_id,),
+        )
+        pos = cur.fetchone()
+        if not pos:
+            raise HTTPException(status_code=404, detail="Không tìm thấy vị trí công việc")
+
+        tier = pos["required_education_level"]
+        is_mgr = bool(pos["is_management_role"])
+        if tier == "manager_statutory":
+            base = 45_000_000
+        elif is_mgr:
+            base = 30_000_000
+        elif tier == "college_plus":
+            base = 18_000_000
+        elif tier == "vocational":
+            base = 11_000_000
+        else:
+            base = 8_500_000
+
+        lvl = (level_name or "Middle").strip().lower()
+        lvl_mult = 1.0
+        if any(k in lvl for k in ("intern", "fresher", "thực tập")):
+            lvl_mult = 0.65
+        elif any(k in lvl for k in ("junior", "staff")):
+            lvl_mult = 0.85
+        elif any(k in lvl for k in ("senior",)):
+            lvl_mult = 1.35
+        elif any(k in lvl for k in ("lead", "principal", "expert")):
+            lvl_mult = 1.65
+        elif any(k in lvl for k in ("manager", "trưởng")):
+            lvl_mult = 1.15 if is_mgr else 1.45
+        elif any(k in lvl for k in ("c-level", "director", "giám đốc")):
+            lvl_mult = 1.35 if tier == "manager_statutory" else 1.6
+
+        tenure_months = 0
+        tenure_label = "Nhân sự mới (0 tháng)"
+        if employee_id:
+            sys_date = get_system_date(cur)
+            cur.execute(
+                "SELECT MIN(hire_date) AS first_hire FROM employment_periods WHERE employee_id = %s",
+                (employee_id,),
+            )
+            row = cur.fetchone()
+            if row and row["first_hire"]:
+                fh = row["first_hire"]
+                tenure_months = max(0, (sys_date.year - fh.year) * 12 + (sys_date.month - fh.month))
+                yrs, mos = divmod(tenure_months, 12)
+                if yrs > 0 and mos > 0:
+                    tenure_label = f"{yrs} năm {mos} tháng"
+                elif yrs > 0:
+                    tenure_label = f"{yrs} năm"
+                else:
+                    tenure_label = f"{mos} tháng"
+
+        full_years = tenure_months // 12
+        seniority_bonus_pct = min(full_years * 4, 24)  # +4% mỗi năm thâm niên, tối đa +24%
+        raw_rec = base * lvl_mult * (1 + seniority_bonus_pct / 100.0)
+        recommended = int(round(raw_rec / 500_000) * 500_000)
+        min_sal = int(round((recommended * 0.85) / 500_000) * 500_000)
+        max_sal = int(round((recommended * 1.25) / 500_000) * 500_000)
+
+        return {
+            "position_title": pos["title"],
+            "level_name": level_name,
+            "tenure_months": tenure_months,
+            "tenure_label": tenure_label,
+            "seniority_bonus_pct": seniority_bonus_pct,
+            "min_salary": min_sal,
+            "recommended_salary": recommended,
+            "max_salary": max_sal,
+            "explanation": f"Đề xuất dựa trên vị trí {pos['title']}, cấp bậc {level_name} và thâm niên {tenure_label} (+{seniority_bonus_pct}% phụ cấp thâm niên).",
+        }
 
 
 class MovementCreateRequest(BaseModel):
@@ -36,9 +120,34 @@ def propose_movement(body: MovementCreateRequest, user: dict[str, Any] = Depends
         if body.valid_from < period["hire_date"]:
             raise HTTPException(status_code=400, detail=f"Ngày hiệu lực ({body.valid_from}) không được sớm hơn ngày vào làm ({period['hire_date']}).")
 
-        # Kiểm tra ngưỡng lương & role duyệt
-        cur.execute("SELECT salary FROM career_movements WHERE employee_id = %s AND superseded_at IS NULL ORDER BY valid_from DESC LIMIT 1", (body.employee_id,))
+        # Kiểm tra lịch sử làm việc trước đó, ngưỡng lương & role duyệt
+        cur.execute(
+            """
+            SELECT department_id, position_id, level_name, salary, valid_from
+            FROM career_movements
+            WHERE employee_id = %s AND superseded_at IS NULL
+            ORDER BY valid_from DESC, recorded_at DESC
+            LIMIT 1
+            """,
+            (body.employee_id,),
+        )
         last_mov = cur.fetchone()
+        if not last_mov and body.movement_type in ("transfer", "promotion"):
+            raise HTTPException(
+                status_code=400,
+                detail="Nhân sự phải có lịch sử làm việc (mốc tiếp nhận ban đầu) trước khi thực hiện điều chuyển hoặc bổ nhiệm.",
+            )
+        if body.movement_type == "transfer" and last_mov and str(last_mov["department_id"]) == body.department_id:
+            raise HTTPException(
+                status_code=400,
+                detail="Điều chuyển phòng ban yêu cầu chọn phòng ban mới khác với phòng ban hiện tại. Nếu giữ nguyên phòng ban, vui lòng chọn 'Bổ nhiệm / Thăng cấp'.",
+            )
+        if not body.is_retroactive and last_mov and body.valid_from <= last_mov["valid_from"]:
+            raise HTTPException(
+                status_code=400,
+                detail=f"Ngày hiệu lực ({body.valid_from}) phải sau ngày bắt đầu công tác hiện tại ({last_mov['valid_from']}) để bảo toàn lịch sử trước đó (trừ trường hợp Sửa hồi tố).",
+            )
+
         old_salary = float(last_mov["salary"]) if last_mov else 0.0
         inc_pct = round(((body.salary - old_salary) / old_salary) * 100, 2) if old_salary > 0 else 0.0
 
@@ -52,6 +161,9 @@ def propose_movement(body: MovementCreateRequest, user: dict[str, Any] = Depends
         payload = {
             "period_id": str(period["id"]),
             "movement_type": body.movement_type,
+            "from_department_id": str(last_mov["department_id"]) if last_mov else None,
+            "from_position_id": str(last_mov["position_id"]) if last_mov else None,
+            "from_level_name": last_mov["level_name"] if last_mov else None,
             "department_id": body.department_id,
             "position_id": body.position_id,
             "level_name": body.level_name,

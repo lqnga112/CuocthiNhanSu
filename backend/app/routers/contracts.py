@@ -65,7 +65,7 @@ def get_employee_detail(employee_id: str, user: dict[str, Any] = Depends(get_cur
             raise HTTPException(status_code=404, detail="Không tìm thấy nhân sự")
 
         cur.execute(
-            "SELECT dob, gender, permanent_address, bank_account, phone FROM employees WHERE id = %s",
+            "SELECT dob, gender, permanent_address, bank_account, phone, national_id FROM employees WHERE id = %s",
             (employee_id,),
         )
         extra_emp = cur.fetchone() or {}
@@ -75,12 +75,14 @@ def get_employee_detail(employee_id: str, user: dict[str, Any] = Depends(get_cur
         emp["bank_account"] = extra_emp.get("bank_account") if user["role"] in ("hr_admin", "director") or user.get("employee_id") == employee_id else None
         if user["role"] in ("hr_admin", "director") or user.get("employee_id") == employee_id:
             emp["raw_phone"] = extra_emp.get("phone")
+            emp["unmasked_national_id"] = extra_emp.get("national_id")
 
         cur.execute(
             """
-            SELECT c.*, p.title AS position_title, p.required_education_level
+            SELECT c.*, p.title AS position_title, p.required_education_level, e.national_id AS unmasked_national_id
             FROM contracts c
             JOIN positions p ON p.id = c.position_id
+            JOIN employees e ON e.id = c.employee_id
             WHERE c.employee_id = %s AND c.superseded_at IS NULL
             ORDER BY c.valid_from DESC
             """,
@@ -103,6 +105,32 @@ def get_employee_detail(employee_id: str, user: dict[str, Any] = Depends(get_cur
         cur.execute("SELECT * FROM nda_tracking WHERE employee_id = %s ORDER BY created_at DESC", (employee_id,))
         ndas = cur.fetchall()
 
+        resignation_request = None
+        active_period = next((p for p in periods if p["status"] == "active"), None)
+        if active_period:
+            cur.execute(
+                """
+                SELECT details_json, created_at
+                FROM audit_logs
+                WHERE action = 'EMPLOYEE_RESIGNATION_REQUEST'
+                  AND entity_id = %s
+                  AND created_at >= %s
+                ORDER BY created_at DESC
+                LIMIT 1
+                """,
+                (employee_id, active_period["created_at"]),
+            )
+            rr = cur.fetchone()
+            if rr:
+                details = rr["details_json"] or {}
+                resignation_request = {
+                    "proposed_leave_date": details.get("proposed_leave_date"),
+                    "leave_reason": details.get("leave_reason"),
+                    "notice_check": details.get("notice_check"),
+                    "is_compliant": details.get("is_compliant"),
+                    "submitted_at": rr["created_at"],
+                }
+
         write_audit_log(cur, user["sub"], user["role"], "VIEW_EMPLOYEE_DETAIL", "employee", employee_id, {})
         conn.commit()
         return {
@@ -111,6 +139,7 @@ def get_employee_detail(employee_id: str, user: dict[str, Any] = Depends(get_cur
             "periods": periods,
             "checklist": checklist,
             "ndas": ndas,
+            "resignation_request": resignation_request,
         }
 
 
@@ -131,13 +160,23 @@ def get_employee_timeline(
                 raise HTTPException(status_code=403, detail="Dept Manager chỉ được xem timeline nhân sự thuộc phòng ban mình")
         cur.execute(
             """
-            SELECT m.*, d.name AS department_name, p.title AS position_title, ep.period_number
-            FROM career_movements m
-            JOIN departments d ON d.id = m.department_id
-            JOIN positions p ON p.id = m.position_id
-            JOIN employment_periods ep ON ep.id = m.period_id
-            WHERE m.employee_id = %s AND m.superseded_at IS NULL
-            ORDER BY ep.period_number DESC, m.valid_from DESC
+            SELECT * FROM (
+                SELECT
+                    m.*,
+                    d.name AS department_name,
+                    p.title AS position_title,
+                    ep.period_number,
+                    LAG(d.name) OVER (PARTITION BY m.period_id ORDER BY m.valid_from, m.recorded_at) AS prev_department_name,
+                    LAG(p.title) OVER (PARTITION BY m.period_id ORDER BY m.valid_from, m.recorded_at) AS prev_position_title,
+                    LAG(m.level_name) OVER (PARTITION BY m.period_id ORDER BY m.valid_from, m.recorded_at) AS prev_level_name,
+                    LAG(m.salary) OVER (PARTITION BY m.period_id ORDER BY m.valid_from, m.recorded_at) AS prev_salary
+                FROM career_movements m
+                JOIN departments d ON d.id = m.department_id
+                JOIN positions p ON p.id = m.position_id
+                JOIN employment_periods ep ON ep.id = m.period_id
+                WHERE m.employee_id = %s AND m.superseded_at IS NULL
+            ) sub
+            ORDER BY sub.period_number DESC, sub.valid_from DESC, sub.recorded_at DESC
             """,
             (employee_id,),
         )

@@ -11,6 +11,7 @@ import SystemAdminPanel from "@/components/SystemAdminPanel";
 import ThemeToggle from "@/components/ThemeToggle";
 import AnalyticsCharts from "@/components/AnalyticsCharts";
 import MoneyInput from "@/components/MoneyInput";
+import LegalWatchdogPanel from "@/components/LegalWatchdogPanel";
 import {
   AUDIT_ACTION_LABELS, CONTRACT_TYPE_LABELS, EDU_LEVEL_LABELS, EMP_STATUS_LABELS,
   ENTITY_TYPE_LABELS, EXTRACTION_SOURCE_LABELS, formatApprovalPayload,
@@ -23,7 +24,7 @@ import {
 
 interface MetaData {
   departments: { id: string; code: string; name: string }[];
-  positions: { id: string; code: string; title: string; required_education_level: string; is_management_role: boolean }[];
+  positions: { id: string; code: string; title: string; department_id?: string | null; required_education_level: string; is_management_role: boolean }[];
   configs: { key: string; value: string; description: string }[];
 }
 
@@ -112,11 +113,15 @@ export default function TalentFlowHome() {
       const m = await apiFetch<MetaData>("/api/meta");
       setMeta(m);
       if (m.departments.length) {
-        setMlForm((f) => ({
-          ...f,
-          target_department_id: f.target_department_id || m.departments[0].id,
-          target_position_id: f.target_position_id || m.positions[1]?.id || m.positions[0]?.id || "",
-        }));
+        setMlForm((f) => {
+          const deptId = f.target_department_id || m.departments[0].id;
+          const deptPositions = m.positions.filter((p) => !p.department_id || p.department_id === deptId);
+          return {
+            ...f,
+            target_department_id: deptId,
+            target_position_id: f.target_position_id || deptPositions[0]?.id || m.positions[0]?.id || "",
+          };
+        });
       }
       const [emps, al, subs, apps, logs, notifs, rb, lb] = await Promise.all([
         apiFetch<EmployeeRow[]>("/api/employees"),
@@ -304,10 +309,7 @@ export default function TalentFlowHome() {
             return (
               <button
                 key={item.id}
-                onClick={() => {
-                  setTab(item.id);
-                  window.dispatchEvent(new Event("tf-snowfall-trigger"));
-                }}
+                onClick={() => setTab(item.id)}
                 className={`group nav-sweep w-full flex items-center justify-between px-3 py-2 rounded-lg text-[13px] transition-all duration-150 active:scale-[0.98] focus:outline-none cursor-pointer ${
                   active
                     ? "bg-slate-100 text-slate-900 font-semibold shadow-2xs"
@@ -475,10 +477,7 @@ export default function TalentFlowHome() {
           {navItems.map((item) => (
             <button
               key={item.id}
-              onClick={() => {
-                setTab(item.id);
-                window.dispatchEvent(new Event("tf-snowfall-trigger"));
-              }}
+              onClick={() => setTab(item.id)}
               className={`px-3 py-1.5 rounded-lg whitespace-nowrap ${
                 tab === item.id ? "bg-blue-600 text-white" : "bg-slate-100 text-slate-600"
               }`}
@@ -840,10 +839,7 @@ export default function TalentFlowHome() {
                     ].map((t) => (
                       <button
                         key={t.id}
-                        onClick={() => {
-                          setAlertFilter(t.id);
-                          window.dispatchEvent(new Event("tf-snowfall-trigger"));
-                        }}
+                        onClick={() => setAlertFilter(t.id)}
                         className={`nav-sweep px-3 py-1.5 rounded-md text-xs font-medium cursor-pointer transition-all duration-200 active:scale-95 focus:outline-none ${
                           alertFilter === t.id
                             ? "bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-xs font-semibold"
@@ -962,16 +958,33 @@ export default function TalentFlowHome() {
                     </div>
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1">Phòng ban dự kiến</label>
-                      <select value={mlForm.target_department_id} onChange={(e) => setMlForm({ ...mlForm, target_department_id: e.target.value })}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
+                      <select
+                        value={mlForm.target_department_id}
+                        onChange={(e) => {
+                          const newDeptId = e.target.value;
+                          const matching = meta.positions.filter((p) => !p.department_id || p.department_id === newDeptId);
+                          setMlForm({
+                            ...mlForm,
+                            target_department_id: newDeptId,
+                            target_position_id: matching[0]?.id || meta.positions[0]?.id || "",
+                          });
+                        }}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                      >
                         {meta.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
                       </select>
                     </div>
                     <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Vị trí công tác</label>
-                      <select value={mlForm.target_position_id} onChange={(e) => setMlForm({ ...mlForm, target_position_id: e.target.value })}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition">
-                        {meta.positions.map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
+                      <label className="block font-semibold text-slate-600 mb-1">Vị trí công tác (theo phòng ban)</label>
+                      <select
+                        value={mlForm.target_position_id}
+                        onChange={(e) => setMlForm({ ...mlForm, target_position_id: e.target.value })}
+                        className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
+                      >
+                        {(meta.positions.some((p) => p.department_id === mlForm.target_department_id)
+                          ? meta.positions.filter((p) => !p.department_id || p.department_id === mlForm.target_department_id)
+                          : meta.positions
+                        ).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
                       </select>
                     </div>
                     <div>
@@ -1201,7 +1214,9 @@ export default function TalentFlowHome() {
                           {EMP_STATUS_LABELS[e.current_status] || e.current_status}
                         </span>
                       </div>
-                      <div className="text-xs text-slate-500 mt-1 truncate">{e.department_name} • {e.position_title}</div>
+                      <div className="text-xs text-slate-600 mt-1 truncate">
+                        {e.department_name} • {e.position_title} ({e.level_name})
+                      </div>
                       <div className="text-[11px] text-slate-400 mt-0.5 font-mono">CCCD: {e.national_id_display}</div>
                     </button>
                   ))}
@@ -1260,11 +1275,11 @@ export default function TalentFlowHome() {
                     ))}
                   </select>
                   <div className="inline-flex gap-1 p-1 bg-slate-100 rounded-lg text-xs">
-                    <button onClick={() => { setApprovalFilter("pending"); window.dispatchEvent(new Event("tf-snowfall-trigger")); }}
+                    <button onClick={() => setApprovalFilter("pending")}
                       className={`px-3 py-1 rounded-md font-medium cursor-pointer transition focus:outline-none ${approvalFilter === "pending" ? "bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-xs font-semibold" : "text-slate-600 hover:text-slate-900"}`}>
                       Chờ duyệt ({pendingApprovalsCount})
                     </button>
-                    <button onClick={() => { setApprovalFilter("all"); window.dispatchEvent(new Event("tf-snowfall-trigger")); }}
+                    <button onClick={() => setApprovalFilter("all")}
                       className={`px-3 py-1 rounded-md font-medium cursor-pointer transition focus:outline-none ${approvalFilter === "all" ? "bg-white dark:bg-blue-600 text-slate-900 dark:text-white shadow-xs font-semibold" : "text-slate-600 hover:text-slate-900"}`}>
                       Tất cả ({approvals.length})
                     </button>
@@ -1387,6 +1402,9 @@ export default function TalentFlowHome() {
           {/* TAB 5: THƯ VIỆN PHÁP LÝ & SỔ QUẢN LÝ LAO ĐỘNG (NGHỊ ĐỊNH 145/2020) */}
           {tab === "legal_book" && (
             <div className="space-y-6">
+              {/* PHẦN 0: AUTONOMOUS LEGAL WATCHDOG & AI DIFF ENGINE (CRAWLER TỰ HÀNH) */}
+              <LegalWatchdogPanel onShowToast={showToast} userRole={user.role} />
+
               {/* Phần 1: Sổ quản lý lao động & Báo cáo biến động Mẫu 01/PLI (Điều 3 & Điều 4 NĐ 145/2020/NĐ-CP) */}
               {laborBook && (
                 <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">

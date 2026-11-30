@@ -24,11 +24,12 @@ CREATE TABLE departments (
     manager_user_id UUID
 );
 
--- 3. Vị trí công việc (tách riêng required_education_level cho Điều 25 BLLĐ 2019)
+-- 3. Vị trí công việc (tách riêng required_education_level cho Điều 25 BLLĐ 2019, gắn với phòng ban)
 CREATE TABLE positions (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     code VARCHAR(30) UNIQUE NOT NULL,
     title VARCHAR(150) NOT NULL,
+    department_id UUID REFERENCES departments(id),
     required_education_level VARCHAR(30) NOT NULL CHECK (
         required_education_level IN ('manager_statutory', 'college_plus', 'vocational', 'other')
     ),
@@ -343,7 +344,7 @@ BEGIN
         e.current_status,
         CASE
             WHEN c.salary IS NULL THEN 'Chưa đủ dữ liệu'
-            WHEN p_role = 'director' THEN to_char(c.salary, 'FM999,999,999') || ' VNĐ'
+            WHEN p_role IN ('director', 'hr_admin') THEN to_char(c.salary, 'FM999,999,999') || ' VNĐ'
             WHEN p_role = 'dept_manager' AND e.department_id = p_user_dept_id
                 THEN to_char(c.salary, 'FM999,999,999') || ' VNĐ'
             WHEN p_role = 'employee' AND e.id = p_user_emp_id

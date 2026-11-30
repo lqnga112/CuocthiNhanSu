@@ -8,18 +8,46 @@ INSERT INTO system_configs (key, value, description) VALUES
 
 -- Phòng ban
 INSERT INTO departments (id, code, name) VALUES
-('11111111-1111-1111-1111-111111111101', 'TECH', 'Khối Kỹ thuật & Phần mềm'),
-('11111111-1111-1111-1111-111111111102', 'HR',   'Phòng Hành chính Nhân sự'),
-('11111111-1111-1111-1111-111111111103', 'OPS',  'Phòng Vận hành & Hỗ trợ');
+('11111111-1111-1111-1111-111111111101', 'TECH',  'Khối Kỹ thuật & Phần mềm'),
+('11111111-1111-1111-1111-111111111102', 'HR',    'Phòng Hành chính Nhân sự'),
+('11111111-1111-1111-1111-111111111103', 'OPS',   'Phòng Vận hành & Hỗ trợ'),
+('11111111-1111-1111-1111-111111111104', 'BOD',   'Ban Giám đốc'),
+('11111111-1111-1111-1111-111111111105', 'SALES', 'Phòng Kinh doanh & Phát triển thị trường'),
+('11111111-1111-1111-1111-111111111106', 'FIN',   'Phòng Tài chính - Kế toán'),
+('11111111-1111-1111-1111-111111111107', 'MKT',   'Phòng Marketing & Truyền thông'),
+('11111111-1111-1111-1111-111111111108', 'PROD',  'Phòng Sản phẩm & Thiết kế');
 
--- Vị trí công việc (đủ 4 mức Điều 25 BLLĐ 2019 theo field required_education_level)
-INSERT INTO positions (id, code, title, required_education_level, is_management_role) VALUES
-('22222222-2222-2222-2222-222222222201', 'CEO',     'Giám đốc Điều hành (Theo luật định)', 'manager_statutory', TRUE),
-('22222222-2222-2222-2222-222222222202', 'DEV_FE',  'Kỹ sư Frontend (React/Next.js)',       'college_plus',      FALSE),
-('22222222-2222-2222-2222-222222222203', 'DEV_BE',  'Kỹ sư Backend (FastAPI/Python)',       'college_plus',      FALSE),
-('22222222-2222-2222-2222-222222222204', 'DEPT_MGR','Trưởng phòng Kỹ thuật (Thường)',       'college_plus',      TRUE),
-('22222222-2222-2222-2222-222222222205', 'IT_SUP',  'Kỹ thuật viên Hỗ trợ IT',              'vocational',        FALSE),
-('22222222-2222-2222-2222-222222222206', 'ADMIN_S', 'Nhân viên Tạp vụ / Giao nhận',         'other',             FALSE);
+-- Vị trí công việc (gắn theo phòng ban, đủ 4 mức Điều 25 BLLĐ 2019 theo field required_education_level)
+INSERT INTO positions (id, code, title, department_id, required_education_level, is_management_role) VALUES
+('22222222-2222-2222-2222-222222222201', 'CEO',       'Giám đốc Điều hành (Theo luật định)',          '11111111-1111-1111-1111-111111111104', 'manager_statutory', TRUE),
+('22222222-2222-2222-2222-222222222202', 'DEV_FE',    'Kỹ sư Frontend (React/Next.js)',               '11111111-1111-1111-1111-111111111101', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222203', 'DEV_BE',    'Kỹ sư Backend (FastAPI/Python)',               '11111111-1111-1111-1111-111111111101', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222204', 'DEPT_MGR',  'Trưởng phòng Kỹ thuật (Thường)',               '11111111-1111-1111-1111-111111111101', 'college_plus',      TRUE),
+('22222222-2222-2222-2222-222222222205', 'IT_SUP',    'Kỹ thuật viên Hỗ trợ IT',                      '11111111-1111-1111-1111-111111111103', 'vocational',        FALSE),
+('22222222-2222-2222-2222-222222222206', 'ADMIN_S',   'Nhân viên Tạp vụ / Giao nhận',                 '11111111-1111-1111-1111-111111111103', 'other',             FALSE),
+('22222222-2222-2222-2222-222222222207', 'CTO',       'Giám đốc Công nghệ (CTO)',                     '11111111-1111-1111-1111-111111111104', 'manager_statutory', TRUE),
+('22222222-2222-2222-2222-222222222208', 'CFO',       'Giám đốc Tài chính (CFO)',                     '11111111-1111-1111-1111-111111111104', 'manager_statutory', TRUE),
+('22222222-2222-2222-2222-222222222209', 'DEVOPS',    'Kỹ sư DevOps & Hạ tầng Cloud',                 '11111111-1111-1111-1111-111111111101', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222210', 'QA_QC',     'Kỹ sư Kiểm thử Phần mềm (QA/QC)',             '11111111-1111-1111-1111-111111111101', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222211', 'TECH_LEAD', 'Trưởng nhóm Kỹ thuật (Tech Lead)',             '11111111-1111-1111-1111-111111111101', 'college_plus',      TRUE),
+('22222222-2222-2222-2222-222222222212', 'HR_GEN',    'Chuyên viên Nhân sự Tổng hợp (HR Generalist)', '11111111-1111-1111-1111-111111111102', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222213', 'HR_TA',     'Chuyên viên Tuyển dụng (Talent Acquisition)',  '11111111-1111-1111-1111-111111111102', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222214', 'HR_CB',     'Chuyên viên Tiền lương & Phúc lợi (C&B)',      '11111111-1111-1111-1111-111111111102', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222215', 'HR_MGR',    'Trưởng phòng Hành chính Nhân sự',              '11111111-1111-1111-1111-111111111102', 'college_plus',      TRUE),
+('22222222-2222-2222-2222-222222222216', 'OPS_SPEC',  'Chuyên viên Vận hành & CSKH',                  '11111111-1111-1111-1111-111111111103', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222217', 'OPS_MGR',   'Trưởng phòng Vận hành & Hỗ trợ',               '11111111-1111-1111-1111-111111111103', 'college_plus',      TRUE),
+('22222222-2222-2222-2222-222222222218', 'SALES_B2B', 'Chuyên viên Kinh doanh Giải pháp B2B',         '11111111-1111-1111-1111-111111111105', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222219', 'SALES_AM',  'Chuyên viên Quản lý Khách hàng (Account Mgr)', '11111111-1111-1111-1111-111111111105', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222220', 'SALES_MGR', 'Trưởng phòng Kinh doanh',                      '11111111-1111-1111-1111-111111111105', 'college_plus',      TRUE),
+('22222222-2222-2222-2222-222222222221', 'ACC_GEN',   'Kế toán Tổng hợp',                             '11111111-1111-1111-1111-111111111106', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222222', 'ACC_AP',    'Kế toán Thanh toán & Công nợ',                 '11111111-1111-1111-1111-111111111106', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222223', 'ACC_CHIEF', 'Kế toán trưởng',                               '11111111-1111-1111-1111-111111111106', 'manager_statutory', TRUE),
+('22222222-2222-2222-2222-222222222224', 'MKT_DIG',   'Chuyên viên Digital Marketing',                '11111111-1111-1111-1111-111111111107', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222225', 'MKT_CONT',  'Chuyên viên Nội dung & Thương hiệu',           '11111111-1111-1111-1111-111111111107', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222226', 'MKT_MGR',   'Trưởng phòng Marketing',                       '11111111-1111-1111-1111-111111111107', 'college_plus',      TRUE),
+('22222222-2222-2222-2222-222222222227', 'PROD_PO',   'Quản lý Sản phẩm (Product Owner / PM)',        '11111111-1111-1111-1111-111111111108', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222228', 'PROD_BA',   'Chuyên viên Phân tích Nghiệp vụ (BA)',         '11111111-1111-1111-1111-111111111108', 'college_plus',      FALSE),
+('22222222-2222-2222-2222-222222222229', 'PROD_UX',   'Chuyên viên Thiết kế UI/UX',                   '11111111-1111-1111-1111-111111111108', 'college_plus',      FALSE);
 
 -- Checklist mẫu Offboarding
 INSERT INTO checklist_templates (item_name, category) VALUES
