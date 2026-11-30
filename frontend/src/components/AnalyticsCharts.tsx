@@ -125,8 +125,8 @@ export default function AnalyticsCharts({ employees, laborSummary }: AnalyticsCh
           </div>
         </div>
 
-        <div className="flex items-center justify-center gap-5 my-2">
-          <div className="relative w-32 h-32 shrink-0">
+        <div className="flex flex-col items-center justify-center gap-3 my-1">
+          <div className="relative w-28 h-28 shrink-0">
             <svg viewBox="0 0 132 132" className="w-full h-full -rotate-90">
               <circle
                 cx="66"
@@ -173,28 +173,39 @@ export default function AnalyticsCharts({ employees, laborSummary }: AnalyticsCh
             </div>
           </div>
 
-          <div className="space-y-2.5 flex-1 min-w-0 text-xs">
-            {contractSlices.items.map((item) => {
-              const pct = contractSlices.total > 0 ? Math.round((item.value / contractSlices.total) * 100) : 0;
-              return (
-                <div
-                  key={item.key}
-                  onMouseEnter={() => setHoveredSlice(item.key)}
-                  onMouseLeave={() => setHoveredSlice(null)}
-                  className={`flex items-center justify-between gap-2 p-1.5 rounded-lg transition cursor-pointer ${
-                    hoveredSlice === item.key ? "bg-slate-100" : ""
-                  }`}
-                >
-                  <span className="flex items-center gap-2 min-w-0">
-                    <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.dot}`} />
-                    <span className="text-slate-600 truncate">{item.label}</span>
-                  </span>
-                  <span className="font-semibold text-slate-900 tabular-nums shrink-0">
-                    {item.value} <span className="text-slate-400 font-normal">({pct}%)</span>
-                  </span>
-                </div>
-              );
-            })}
+          <div className="space-y-1.5 w-full text-xs">
+            {(() => {
+              const total = contractSlices.total;
+              const raw = contractSlices.items.map((it) => (total > 0 ? (it.value / total) * 100 : 0));
+              const floored = raw.map((v) => Math.floor(v));
+              let rem = total > 0 ? 100 - floored.reduce((a, b) => a + b, 0) : 0;
+              const order = raw
+                .map((v, idx) => ({ idx, frac: v - floored[idx] }))
+                .sort((a, b) => b.frac - a.frac);
+              for (let i = 0; i < rem && i < order.length; i++) floored[order[i].idx] += 1;
+
+              return contractSlices.items.map((item, idx) => {
+                const pct = floored[idx] ?? 0;
+                return (
+                  <div
+                    key={item.key}
+                    onMouseEnter={() => setHoveredSlice(item.key)}
+                    onMouseLeave={() => setHoveredSlice(null)}
+                    className={`flex items-center justify-between gap-2 px-2 py-1 rounded-lg transition cursor-pointer ${
+                      hoveredSlice === item.key ? "bg-slate-100" : ""
+                    }`}
+                  >
+                    <span className="flex items-center gap-2 min-w-0">
+                      <span className={`w-2.5 h-2.5 rounded-full shrink-0 ${item.dot}`} />
+                      <span className="text-slate-700">{item.label}</span>
+                    </span>
+                    <span className="font-semibold text-slate-900 tabular-nums shrink-0">
+                      {item.value} <span className="text-slate-400 font-normal">({pct}%)</span>
+                    </span>
+                  </div>
+                );
+              });
+            })()}
           </div>
         </div>
       </div>

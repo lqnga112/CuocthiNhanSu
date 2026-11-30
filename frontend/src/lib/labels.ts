@@ -73,6 +73,8 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   CREATE_USER_ACCOUNT: "Cấp mới tài khoản đăng nhập",
   RESET_USER_PASSWORD: "Cấp lại mật khẩu tạm thời",
   TOGGLE_USER_ACTIVE: "Thay đổi trạng thái khóa/mở tài khoản",
+  CHANGE_USER_ROLE: "Thay đổi vai trò người dùng",
+  USER_REGISTER: "Đăng ký tài khoản mới",
   CREATE_MAGIC_LINK: "Tạo đường dẫn tiếp nhận (Magic Link)",
   VIEW_ONBOARDING_ATTACHMENT: "Tra cứu tệp đính kèm hồ sơ ứng viên",
   APPROVE_ONBOARDING: "Duyệt tiếp nhận & cấp mã nhân sự chính thức",

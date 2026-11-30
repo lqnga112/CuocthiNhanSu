@@ -219,7 +219,7 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
                     onClick={() => setActiveModalProposal(p)}
                     className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
                   >
-                    Xem AI Legal Diff & Phê duyệt <ArrowRight className="w-3.5 h-3.5" />
+                    Xem Đối chiếu Thay đổi & Phê duyệt <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                   {p.detected_source_url && (
                     <a
@@ -275,9 +275,15 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
                   <td className="p-3 text-slate-600">{s.issued_by}</td>
                   <td className="p-3 text-slate-600">{s.effective_date}</td>
                   <td className="p-3">
-                    <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
-                      <CheckCircle2 className="w-3 h-3" /> Còn hiệu lực
-                    </span>
+                    {s.current_status === "superseded" || s.current_status === "repealed" ? (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-slate-200 text-slate-700 text-[10px] font-bold">
+                        Hết hiệu lực (Đã thay thế)
+                      </span>
+                    ) : (
+                      <span className="inline-flex items-center gap-1 px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[10px] font-bold">
+                        <CheckCircle2 className="w-3 h-3" /> Còn hiệu lực
+                      </span>
+                    )}
                   </td>
                   <td className="p-3 text-slate-500 font-mono text-[11px]">
                     {s.last_scanned_at ? new Date(s.last_scanned_at).toLocaleTimeString("vi-VN") : "Hôm nay"}
@@ -301,12 +307,12 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
 
       {/* MODAL AI LEGAL DIFF (SO SÁNH THAY ĐỔI & 1-CLICK PHÊ DUYỆT) */}
       {activeModalProposal && typeof document !== "undefined" && createPortal(
-        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-900/60 backdrop-blur-xs p-4 overflow-y-auto">
-          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150 my-auto">
-            <div className="px-6 py-4 bg-gradient-to-r from-indigo-900 to-slate-900 text-white flex items-center justify-between">
+        <div className="fixed inset-0 z-[9999] flex items-center justify-center bg-slate-950/60 backdrop-blur-xs p-4">
+          <div className="bg-white rounded-2xl shadow-2xl max-w-2xl w-full max-h-[85vh] flex flex-col overflow-hidden border border-slate-200 animate-in fade-in zoom-in-95 duration-150">
+            <div className="px-6 py-4 bg-gradient-to-r from-indigo-900 to-slate-900 text-white flex items-center justify-between shrink-0">
               <div className="flex items-center gap-2">
                 <Sparkles className="w-5 h-5 text-indigo-300" />
-                <h3 className="font-bold text-sm">Đối Chiếu Thay Đổi Pháp Luật (AI Legal Diff Engine)</h3>
+                <h3 className="font-bold text-sm">Đối Chiếu Thay Đổi Pháp Luật</h3>
               </div>
               <button
                 onClick={() => setActiveModalProposal(null)}
@@ -316,7 +322,7 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
               </button>
             </div>
 
-            <div className="p-6 space-y-4 max-h-[80vh] overflow-y-auto">
+            <div className="p-6 space-y-4 overflow-y-auto flex-1">
               <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
                 <div>
                   <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
@@ -353,7 +359,7 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
               {/* PHÂN TÍCH TÁC ĐỘNG CỦA AI */}
               <div className="bg-indigo-50/70 border border-indigo-200 rounded-xl p-4 space-y-2">
                 <h5 className="text-xs font-bold uppercase tracking-wider text-indigo-950 flex items-center gap-1.5">
-                  <Bot className="w-4 h-4 text-indigo-700" /> Đánh giá Tác động Nghiệp vụ (AI Pháp chế)
+                  <Bot className="w-4 h-4 text-indigo-700" /> Đánh giá Tác động Nghiệp vụ
                 </h5>
                 <p className="text-xs text-indigo-950 leading-relaxed">
                   {activeModalProposal.ai_analysis}

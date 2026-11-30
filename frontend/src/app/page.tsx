@@ -1060,7 +1060,9 @@ export default function TalentFlowHome() {
 
                   {createdLink && (
                     <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs space-y-2.5">
-                      <p className="text-blue-900 font-medium">{createdLink.email_status.note}</p>
+                      <p className="text-blue-900 font-medium">
+                        {String(createdLink.email_status.note || "").replace(/backend\/\.env/gi, "cấu hình máy chủ email")}
+                      </p>
                       <input readOnly value={createdLink.magic_link} className="w-full bg-white border border-blue-200 rounded-lg px-2.5 py-1.5 text-xs font-mono" />
                       <div className="flex gap-2">
                         <button
@@ -1142,7 +1144,7 @@ export default function TalentFlowHome() {
                           </span>
                         </div>
                         <div className="text-xs text-slate-500">
-                          {s.email} • {s.phone || "Chưa có SĐT"} • {s.department_name} • {s.position_title}
+                          {[s.email, s.phone || "Chưa có SĐT", s.department_name, s.position_title].filter(Boolean).join(" • ")}
                         </div>
                         {Array.isArray(s.hr_documents_meta) && s.hr_documents_meta.length > 0 && (
                           <div className="flex flex-wrap gap-1 pt-0.5">
@@ -1564,6 +1566,8 @@ export default function TalentFlowHome() {
                           <th className="p-3 text-left">Hợp đồng hiện tại</th>
                           <th className="p-3 text-left">Mức lương</th>
                           <th className="p-3 text-left">Trạng thái</th>
+                          <th className="p-3 text-left">Thời điểm chấm dứt HĐLĐ</th>
+                          <th className="p-3 text-left">Lý do thôi việc</th>
                         </tr>
                       </thead>
                       <tbody className="divide-y divide-slate-100">
@@ -1577,6 +1581,8 @@ export default function TalentFlowHome() {
                             <td className="p-3">{r.contract_code} ({CONTRACT_TYPE_LABELS[r.contract_type] || r.contract_type})</td>
                             <td className="p-3 font-semibold">{r.current_salary_display}</td>
                             <td className="p-3">{EMP_STATUS_LABELS[r.current_status] || r.current_status}</td>
+                            <td className="p-3 text-slate-600">{r.termination_date || (r.current_status === "resigned" ? "Đã chấm dứt" : "—")}</td>
+                            <td className="p-3 text-slate-600">{r.termination_reason || (r.current_status === "resigned" ? "Nghỉ việc theo nguyện vọng" : "—")}</td>
                           </tr>
                         ))}
                       </tbody>

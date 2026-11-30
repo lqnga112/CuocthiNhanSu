@@ -111,7 +111,7 @@ export default function MagicLinkOnboardPage() {
     }
 
     // 2. Fallback: Gọi Gemini Flash Lite với ảnh đã nén 1024px để nhận diện nhanh (~2s)
-    setStatusMsg("Đang nhận diện thông tin CCCD bằng AI Gemini...");
+    setStatusMsg("Đang nhận diện thông tin CCCD bằng AI...");
     try {
       const fd = new FormData();
       fd.append("file", optimizedBlob, file.name || "document.jpg");
@@ -140,7 +140,7 @@ export default function MagicLinkOnboardPage() {
         setSource("manual");
         setStatusMsg(json.warning);
       } else {
-        setStatusMsg("Gemini 3.8 Flash đã điền tự động thông tin. Vui lòng kiểm tra kỹ trước khi xác nhận nộp.");
+        setStatusMsg("Hệ thống AI đã điền tự động thông tin. Vui lòng kiểm tra kỹ trước khi xác nhận nộp.");
       }
     } catch {
       setSource("manual");
@@ -251,7 +251,7 @@ export default function MagicLinkOnboardPage() {
               <FileUp className="w-5 h-5 text-blue-600" /> Bước 1: Tải ảnh Căn cước công dân / Hồ sơ
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Hệ thống ưu tiên giải mã QR trực tiếp trên trình duyệt; trường hợp ảnh mờ mới sử dụng AI Gemini 3.8 Flash. Ảnh gốc được xóa tự động ngay sau khi HR đối chiếu xong.
+              Hệ thống ưu tiên giải mã QR trực tiếp trên trình duyệt; trường hợp ảnh mờ mới sử dụng AI. Ảnh gốc được xóa tự động ngay sau khi HR đối chiếu xong.
             </p>
           </div>
           <label className="flex flex-col items-center justify-center border-2 border-dashed border-blue-300 rounded-xl p-6 cursor-pointer hover:bg-blue-50 transition">
