@@ -63,6 +63,7 @@ export default function EmployeeProfile360({
 }: EmployeeProfile360Props) {
   const [subTab, setSubTab] = useState<"contracts" | "timeline" | "offboarding">("contracts");
   const [inlineContractId, setInlineContractId] = useState<string | null>(null);
+  const [showInlineContract, setShowInlineContract] = useState(false);
 
   const [contractForm, setContractForm] = useState({
     contract_type: "probation",
@@ -519,26 +520,44 @@ export default function EmployeeProfile360({
                       Có sẵn con dấu &amp; chữ ký Giám đốc GTS Việt Nam; chữ ký điện tử của nhân viên hiển thị cho tất cả tài khoản xem hồ sơ.
                     </p>
                   </div>
-                  {empDetail.contracts.length > 1 && (
-                    <select
-                      value={activeInline.id}
-                      onChange={(e) => setInlineContractId(e.target.value)}
-                      className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                  <div className="flex items-center gap-2">
+                    {empDetail.contracts.length > 1 && (
+                      <select
+                        value={activeInline.id}
+                        onChange={(e) => {
+                          setInlineContractId(e.target.value);
+                          setShowInlineContract(true);
+                        }}
+                        className="bg-white border border-slate-300 rounded-lg px-2.5 py-1.5 text-xs font-semibold text-slate-700"
+                      >
+                        {empDetail.contracts.map((c: any) => (
+                          <option key={c.id} value={c.id}>
+                            {c.contract_code} ({STATUS_LABELS[c.status] || c.status})
+                          </option>
+                        ))}
+                      </select>
+                    )}
+                    <button
+                      type="button"
+                      onClick={() => setShowInlineContract((v) => !v)}
+                      className={`inline-flex items-center gap-1.5 text-xs font-semibold px-3 py-1.5 rounded-lg cursor-pointer transition ${
+                        showInlineContract
+                          ? "bg-slate-200 hover:bg-slate-300 text-slate-800"
+                          : "bg-blue-600 hover:bg-blue-700 text-white"
+                      }`}
                     >
-                      {empDetail.contracts.map((c: any) => (
-                        <option key={c.id} value={c.id}>
-                          {c.contract_code} ({STATUS_LABELS[c.status] || c.status})
-                        </option>
-                      ))}
-                    </select>
-                  )}
+                      <Eye className="w-3.5 h-3.5" /> {showInlineContract ? "Thu gọn" : "Mở xem hợp đồng"}
+                    </button>
+                  </div>
                 </div>
-                <ContractDocumentSheet
-                  data={inlineData}
-                  embedded
-                  canSign={canSignInline}
-                  onSignClick={() => setSigningContract(activeInline)}
-                />
+                {showInlineContract && (
+                  <ContractDocumentSheet
+                    data={inlineData}
+                    embedded
+                    canSign={canSignInline}
+                    onSignClick={() => setSigningContract(activeInline)}
+                  />
+                )}
               </div>
             );
           })()}
