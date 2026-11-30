@@ -1,4 +1,5 @@
 import hashlib
+import json
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -61,6 +62,14 @@ class MagicLinkCreateRequest(BaseModel):
     proposed_salary: float
 
 
+class HRDocumentItem(BaseModel):
+    doc_type: str
+    label: str
+    filename: str
+    mime: str
+    data_b64: str
+
+
 class OnboardingSubmitRequest(BaseModel):
     full_name: str
     national_id: str
@@ -78,6 +87,7 @@ class OnboardingSubmitRequest(BaseModel):
     attachment_filename: str | None = None
     attachment_mime: str | None = None
     attachment_data_b64: str | None = None
+    hr_documents: list[HRDocumentItem] = []
 
 
 class RejectSubmissionRequest(BaseModel):
@@ -222,15 +232,16 @@ def submit_onboarding(raw_token: str, body: OnboardingSubmitRequest):
         if submitted_email != token_email:
             raise HTTPException(status_code=400, detail="Email hồ sơ phải trùng với email trên liên kết tiếp nhận.")
 
+        hr_docs_json = json.dumps([d.model_dump() for d in (body.hr_documents or [])], ensure_ascii=False)
         cur.execute(
             """
             INSERT INTO onboarding_submissions (
                 token_id, full_name, national_id, dob, gender, hometown, permanent_address,
                 issue_date, id_expiry_date, phone, email, bank_account, education,
                 extraction_source, attachment_filename, attachment_mime, attachment_data_b64,
-                employee_confirmed_at, status
+                hr_documents, employee_confirmed_at, status
             )
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending')
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,%s::jsonb,%s,'pending')
             RETURNING id
             """,
             (
@@ -251,6 +262,7 @@ def submit_onboarding(raw_token: str, body: OnboardingSubmitRequest):
                 body.attachment_filename,
                 body.attachment_mime,
                 body.attachment_data_b64,
+                hr_docs_json,
                 now,
             ),
         )
@@ -276,7 +288,13 @@ def list_submissions(user: dict[str, Any] = Depends(get_current_user)):
             SELECT s.id, s.token_id, s.full_name, s.national_id, s.dob, s.gender, s.hometown,
                    s.permanent_address, s.issue_date, s.id_expiry_date, s.phone, s.email,
                    s.bank_account, s.education, s.extraction_source, s.attachment_filename,
-                   s.attachment_mime, (s.attachment_data_b64 IS NOT NULL) AS has_attachment,
+                   s.attachment_mime,
+                   (s.attachment_data_b64 IS NOT NULL OR jsonb_array_length(COALESCE(s.hr_documents, '[]'::jsonb)) > 0) AS has_attachment,
+                   COALESCE(
+                     (SELECT jsonb_agg(jsonb_build_object('doc_type', d->>'doc_type', 'label', d->>'label', 'filename', d->>'filename', 'mime', d->>'mime'))
+                      FROM jsonb_array_elements(COALESCE(s.hr_documents, '[]'::jsonb)) d),
+                     '[]'::jsonb
+                   ) AS hr_documents_meta,
                    s.employee_confirmed_at, s.status, s.reviewed_by, s.reviewed_at,
                    s.reject_reason, s.created_at,
                    t.target_department_id, t.target_position_id, t.proposed_salary,
@@ -300,11 +318,11 @@ def list_submissions(user: dict[str, Any] = Depends(get_current_user)):
 def get_submission_attachment(submission_id: str, user: dict[str, Any] = Depends(require_roles("hr_admin", "director"))):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
-            "SELECT attachment_filename, attachment_mime, attachment_data_b64 FROM onboarding_submissions WHERE id = %s",
+            "SELECT attachment_filename, attachment_mime, attachment_data_b64, COALESCE(hr_documents, '[]'::jsonb) AS hr_documents FROM onboarding_submissions WHERE id = %s",
             (submission_id,),
         )
         row = cur.fetchone()
-        if not row or not row["attachment_data_b64"]:
+        if not row or (not row["attachment_data_b64"] and not row["hr_documents"]):
             raise HTTPException(status_code=404, detail="Hồ sơ không có tệp đính kèm hoặc ảnh gốc đã được xóa sau phê duyệt.")
         write_audit_log(cur, user["sub"], user["role"], "VIEW_ONBOARDING_ATTACHMENT", "onboarding_token", submission_id, {})
         conn.commit()

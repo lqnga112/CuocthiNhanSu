@@ -15,17 +15,54 @@ VALID_PROVINCE_CODES = {
 
 
 class CCCDExtractionSchema(BaseModel):
-    full_name: str = Field(default="Chưa đủ dữ liệu")
-    national_id: str = Field(default="Chưa đủ dữ liệu")
-    dob: str = Field(default="Chưa đủ dữ liệu", description="YYYY-MM-DD hoặc Chưa đủ dữ liệu")
-    gender: str = Field(default="Chưa đủ dữ liệu", description="Nam, Nữ hoặc Chưa đủ dữ liệu")
-    hometown: str = Field(default="Chưa đủ dữ liệu")
-    permanent_address: str = Field(default="Chưa đủ dữ liệu")
-    issue_date: str = Field(default="Chưa đủ dữ liệu", description="YYYY-MM-DD hoặc Chưa đủ dữ liệu")
-    id_expiry_date: str = Field(default="Chưa đủ dữ liệu", description="YYYY-MM-DD hoặc Chưa đủ dữ liệu")
-    phone: str = Field(default="Chưa đủ dữ liệu")
-    email: str = Field(default="Chưa đủ dữ liệu")
-    education: str = Field(default="Chưa đủ dữ liệu")
+    full_name: str = Field(description="Họ và tên hoặc 'Chưa đủ dữ liệu'")
+    national_id: str = Field(description="Số CCCD 12 chữ số hoặc 'Chưa đủ dữ liệu'")
+    dob: str = Field(description="YYYY-MM-DD hoặc 'Chưa đủ dữ liệu'")
+    gender: str = Field(description="Nam, Nữ hoặc 'Chưa đủ dữ liệu'")
+    hometown: str = Field(description="Quê quán hoặc 'Chưa đủ dữ liệu'")
+    permanent_address: str = Field(description="Nơi thường trú hoặc 'Chưa đủ dữ liệu'")
+    issue_date: str = Field(description="YYYY-MM-DD hoặc 'Chưa đủ dữ liệu'")
+    id_expiry_date: str = Field(description="YYYY-MM-DD hoặc 'Chưa đủ dữ liệu'")
+    phone: str = Field(description="Số điện thoại hoặc 'Chưa đủ dữ liệu'")
+    email: str = Field(description="Email hoặc 'Chưa đủ dữ liệu'")
+    education: str = Field(description="Trình độ học vấn hoặc 'Chưa đủ dữ liệu'")
+
+
+def _empty_extraction_data() -> dict[str, str]:
+    return {field: "Chưa đủ dữ liệu" for field in CCCDExtractionSchema.model_fields}
+
+
+def _normalize_date_str(val: str) -> str:
+    s = (val or "").strip()
+    if not s or s == "Chưa đủ dữ liệu":
+        return "Chưa đủ dữ liệu"
+    if re.fullmatch(r"\d{4}-\d{2}-\d{2}", s):
+        return s
+    m = re.fullmatch(r"(\d{1,2})[/-](\d{1,2})[/-](\d{4})", s)
+    if m:
+        d, mo, y = int(m.group(1)), int(m.group(2)), int(m.group(3))
+        return f"{y:04d}-{mo:02d}-{d:02d}"
+    return s
+
+
+def _normalize_ocr_payload(parsed: dict[str, Any]) -> dict[str, str]:
+    out = _empty_extraction_data()
+    for k in out:
+        val = parsed.get(k)
+        if isinstance(val, str) and val.strip():
+            out[k] = val.strip()
+    if out["national_id"] != "Chưa đủ dữ liệu":
+        digits = re.sub(r"\D", "", out["national_id"])
+        if digits:
+            out["national_id"] = digits
+    for dk in ("dob", "issue_date", "id_expiry_date"):
+        out[dk] = _normalize_date_str(out[dk])
+    g = out["gender"].lower()
+    if g in ("nam", "male", "m"):
+        out["gender"] = "Nam"
+    elif g in ("nữ", "nu", "female", "f"):
+        out["gender"] = "Nữ"
+    return out
 
 
 def validate_cccd_deep(national_id: str, dob: str | None = None, gender: str | None = None) -> dict[str, Any]:
@@ -84,16 +121,19 @@ def extract_document_with_gemini(file_bytes: bytes, mime_type: str, is_demo_samp
         return {
             "extraction_source": "manual",
             "warning": "Chưa cấu hình GEMINI_API_KEY. Vui lòng nhập tay hoặc kiểm tra .env.",
-            "data": CCCDExtractionSchema().model_dump(),
+            "data": _empty_extraction_data(),
             "cached": False,
         }
 
     from google.genai import types
     prompt = (
-        "Bạn là hệ thống trích xuất dữ liệu hồ sơ nhân sự Việt Nam từ ảnh CCCD hoặc CV. "
-        "Chỉ trích xuất thông tin nhìn thấy rõ trong tài liệu. "
-        "Trường nào không có hoặc không đọc được, BẮT BUỘC trả về đúng chuỗi 'Chưa đủ dữ liệu', không tự suy diễn. "
-        "Lưu ý: QR CCCD không có chữ ký số, chỉ trích xuất dữ liệu văn bản."
+        "Bạn là hệ thống OCR trích xuất thông tin từ ảnh Căn cước công dân (CCCD) hoặc CV Việt Nam. "
+        "Hãy đọc kỹ các dòng chữ trên ảnh (kể cả khi ảnh hơi nghiêng): "
+        "Họ và tên (full_name), Số định danh/CCCD 12 chữ số viết liền không dấu cách (national_id), "
+        "Ngày sinh định dạng YYYY-MM-DD (dob), Giới tính 'Nam' hoặc 'Nữ' (gender), "
+        "Quê quán (hometown), Nơi thường trú (permanent_address), "
+        "Ngày cấp YYYY-MM-DD (issue_date), Có giá trị đến YYYY-MM-DD (id_expiry_date). "
+        "Chỉ trích xuất thông tin nhìn thấy rõ trong tài liệu; trường nào không có trên ảnh thì trả về 'Chưa đủ dữ liệu'."
     )
 
     last_err = None
@@ -112,7 +152,7 @@ def extract_document_with_gemini(file_bytes: bytes, mime_type: str, is_demo_samp
                     response_schema=CCCDExtractionSchema,
                 ),
             )
-            parsed = json.loads(resp.text)
+            parsed = _normalize_ocr_payload(json.loads(resp.text))
             result = {
                 "extraction_source": "gemini",
                 "model_used": model_name,
@@ -128,7 +168,7 @@ def extract_document_with_gemini(file_bytes: bytes, mime_type: str, is_demo_samp
     return {
         "extraction_source": "manual",
         "warning": f"AI fallback tạm thời không khả dụng ({last_err}). Vui lòng dùng form nhập tay.",
-        "data": CCCDExtractionSchema().model_dump(),
+        "data": _empty_extraction_data(),
         "cached": False,
     }
 
@@ -146,8 +186,8 @@ def explain_legal_and_diff(audit_result: dict[str, Any], diff_result: dict[str, 
         "Dựa DUY NHẤT trên kết quả kiểm tra pháp lý và chênh lệch hợp đồng JSON dưới đây, "
         "hãy viết 2-3 câu tiếng Việt ngắn gọn, rõ ràng cho HR và Quản lý. "
         "Không bịa thêm điều luật ngoài dữ liệu được cung cấp.\n"
-        f"Audit: {json.dumps(audit_result, ensure_ascii=False)}\n"
-        f"Diff: {json.dumps(diff_result, ensure_ascii=False)}"
+        f"Audit: {json.dumps(audit_result, ensure_ascii=False, default=str)}\n"
+        f"Diff: {json.dumps(diff_result, ensure_ascii=False, default=str)}"
     )
     models_to_try = list(dict.fromkeys([settings.gemini_model, settings.gemini_fallback_model, "gemini-3.5-flash-lite"]))
     for model_name in models_to_try:
@@ -181,7 +221,7 @@ def summarize_rehire_risk(flags: dict[str, Any]) -> str:
     prompt = (
         "Viết 1-2 câu tiếng Việt ngắn gọn tóm tắt các cờ rủi ro tuyển lại (Rehire Risk) sau đây. "
         "Ghi rõ đây chỉ là thông tin tham khảo cho người duyệt.\n"
-        f"Flags: {json.dumps(flags, ensure_ascii=False)}"
+        f"Flags: {json.dumps(flags, ensure_ascii=False, default=str)}"
     )
     try:
         resp = client.models.generate_content(

@@ -64,7 +64,10 @@ export default function TalentFlowHome() {
   const [createdLink, setCreatedLink] = useState<{ magic_link: string; email_status: { sent: boolean; note: string } } | null>(null);
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [approvedOnboardResult, setApprovedOnboardResult] = useState<any | null>(null);
-  const [viewingAttachment, setViewingAttachment] = useState<{ filename: string; mime: string; dataB64: string } | null>(null);
+  const [viewingAttachment, setViewingAttachment] = useState<{
+    items: { label: string; filename: string; mime: string; dataB64: string }[];
+    activeIdx: number;
+  } | null>(null);
   const [rejectSubTargetId, setRejectSubTargetId] = useState<string | null>(null);
   const [rejectSubReason, setRejectSubReason] = useState("");
 
@@ -654,30 +657,74 @@ export default function TalentFlowHome() {
         )}
 
         {/* Onboarding Attachment Preview Modal */}
-        {viewingAttachment && (
-          <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-            <div className="bg-white rounded-2xl max-w-2xl w-full p-5 shadow-2xl border border-slate-200 space-y-3">
-              <div className="flex items-center justify-between">
-                <div className="font-bold text-sm text-slate-900">
-                  Tài liệu đính kèm ứng viên: {viewingAttachment.filename}
+        {viewingAttachment && viewingAttachment.items[viewingAttachment.activeIdx] && (() => {
+          const curDoc = viewingAttachment.items[viewingAttachment.activeIdx];
+          let previewSrc = curDoc.dataB64;
+          if (!curDoc.mime.startsWith("image/") && curDoc.dataB64.includes("base64,")) {
+            try {
+              const b64 = curDoc.dataB64.split("base64,")[1];
+              const bin = atob(b64);
+              const bytes = new Uint8Array(bin.length);
+              for (let i = 0; i < bin.length; i++) bytes[i] = bin.charCodeAt(i);
+              const blob = new Blob([bytes], { type: curDoc.mime || "application/pdf" });
+              previewSrc = URL.createObjectURL(blob);
+            } catch {
+              previewSrc = curDoc.dataB64;
+            }
+          }
+          return (
+            <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
+              <div className="bg-white rounded-2xl max-w-3xl w-full p-5 shadow-2xl border border-slate-200 space-y-3">
+                <div className="flex items-center justify-between gap-2">
+                  <div className="font-bold text-sm text-slate-900 truncate">
+                    Tài liệu đính kèm ứng viên: {curDoc.label} ({curDoc.filename})
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <a
+                      href={previewSrc}
+                      download={curDoc.filename}
+                      target="_blank"
+                      rel="noreferrer"
+                      className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
+                    >
+                      Mở / Tải tệp
+                    </a>
+                    <button onClick={() => setViewingAttachment(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
+                      <X className="w-5 h-5" />
+                    </button>
+                  </div>
                 </div>
-                <button onClick={() => setViewingAttachment(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
-                  <X className="w-5 h-5" />
-                </button>
-              </div>
-              <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
-                Bảo mật Luật BVDLCN 91/2025/QH15: Tệp ảnh gốc này chỉ lưu tạm phục vụ đối chiếu và sẽ tự động xóa vĩnh viễn ngay khi HR bấm Duyệt hoặc Từ chối.
-              </p>
-              <div className="border rounded-xl overflow-hidden bg-slate-100 max-h-[65vh] flex items-center justify-center p-2">
-                {viewingAttachment.mime.startsWith("image/") ? (
-                  <img src={viewingAttachment.dataB64} alt={viewingAttachment.filename} className="max-h-[60vh] object-contain" />
-                ) : (
-                  <iframe src={viewingAttachment.dataB64} title={viewingAttachment.filename} className="w-full h-[55vh]" />
+                {viewingAttachment.items.length > 1 && (
+                  <div className="flex flex-wrap gap-1.5">
+                    {viewingAttachment.items.map((it, idx) => (
+                      <button
+                        key={idx}
+                        onClick={() => setViewingAttachment({ ...viewingAttachment, activeIdx: idx })}
+                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                          idx === viewingAttachment.activeIdx
+                            ? "bg-slate-900 text-white"
+                            : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                        }`}
+                      >
+                        {it.label}
+                      </button>
+                    ))}
+                  </div>
                 )}
+                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
+                  Bảo mật Luật BVDLCN 91/2025/QH15: Tệp ảnh gốc này chỉ lưu tạm phục vụ đối chiếu và sẽ tự động xóa vĩnh viễn ngay khi HR bấm Duyệt hoặc Từ chối.
+                </p>
+                <div className="border rounded-xl overflow-hidden bg-slate-100 max-h-[65vh] flex items-center justify-center p-2">
+                  {curDoc.mime.startsWith("image/") ? (
+                    <img src={previewSrc} alt={curDoc.filename} className="max-h-[60vh] object-contain" />
+                  ) : (
+                    <iframe key={curDoc.filename + viewingAttachment.activeIdx} src={previewSrc} title={curDoc.filename} className="w-full h-[55vh]" />
+                  )}
+                </div>
               </div>
             </div>
-          </div>
-        )}
+          );
+        })()}
 
         {/* Reject Onboarding Submission Modal */}
         {rejectSubTargetId && (
@@ -1097,6 +1144,15 @@ export default function TalentFlowHome() {
                         <div className="text-xs text-slate-500">
                           {s.email} • {s.phone || "Chưa có SĐT"} • {s.department_name} • {s.position_title}
                         </div>
+                        {Array.isArray(s.hr_documents_meta) && s.hr_documents_meta.length > 0 && (
+                          <div className="flex flex-wrap gap-1 pt-0.5">
+                            {s.hr_documents_meta.map((d: any, i: number) => (
+                              <span key={i} className="text-[10px] font-semibold px-2 py-0.5 rounded-full bg-emerald-50 text-emerald-700 border border-emerald-200">
+                                ✓ {d.label}
+                              </span>
+                            ))}
+                          </div>
+                        )}
                         {s.reject_reason && (
                           <div className="text-xs text-red-600 italic">Lý do từ chối: {s.reject_reason}</div>
                         )}
@@ -1108,11 +1164,32 @@ export default function TalentFlowHome() {
                             onClick={async () => {
                               try {
                                 const att = await apiFetch<any>(`/api/onboarding/submissions/${s.id}/attachment`);
-                                setViewingAttachment({
-                                  filename: att.attachment_filename || "Tai_lieu_ung_vien",
-                                  mime: att.attachment_mime || "image/jpeg",
-                                  dataB64: att.attachment_data_b64,
-                                });
+                                const items: { label: string; filename: string; mime: string; dataB64: string }[] = [];
+                                if (att.attachment_data_b64) {
+                                  items.push({
+                                    label: "CCCD / Hồ sơ chính",
+                                    filename: att.attachment_filename || "CCCD",
+                                    mime: att.attachment_mime || "image/jpeg",
+                                    dataB64: att.attachment_data_b64,
+                                  });
+                                }
+                                if (Array.isArray(att.hr_documents)) {
+                                  for (const d of att.hr_documents) {
+                                    if (d?.data_b64) {
+                                      items.push({
+                                        label: d.label || d.doc_type,
+                                        filename: d.filename || "Ho_so",
+                                        mime: d.mime || "image/jpeg",
+                                        dataB64: d.data_b64,
+                                      });
+                                    }
+                                  }
+                                }
+                                if (items.length === 0) {
+                                  showToast("Không có tệp đính kèm nào để hiển thị.");
+                                  return;
+                                }
+                                setViewingAttachment({ items, activeIdx: 0 });
                               } catch (e: unknown) {
                                 showToast(e instanceof Error ? e.message : "Không tải được tệp đính kèm");
                               }

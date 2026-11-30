@@ -5,7 +5,15 @@ import { useParams } from "next/navigation";
 import { API_URL } from "@/lib/api";
 import { EXTRACTION_SOURCE_LABELS } from "@/lib/labels";
 import { resizeImageForUpload, tryDecodeCCCDQR, ExtractedProfile } from "@/lib/qr-and-resize";
-import { CheckCircle2, FileUp, QrCode, Sparkles, AlertTriangle, Edit3, ShieldCheck } from "lucide-react";
+import { CheckCircle2, FileUp, QrCode, Sparkles, AlertTriangle, Edit3, ShieldCheck, Trash2, FileText } from "lucide-react";
+import BankAccountsInput from "@/components/BankAccountsInput";
+
+const HR_DOC_TYPES = [
+  { key: "health_cert", label: "Giấy khám sức khỏe" },
+  { key: "resume_cv", label: "Sơ yếu lý lịch" },
+  { key: "degree_cert", label: "Bằng cấp / Chứng chỉ" },
+  { key: "residence_info", label: "Thông tin cư trú (CT07 / VNeID)" },
+] as const;
 
 const EMPTY_FORM: ExtractedProfile = {
   full_name: "",
@@ -45,6 +53,7 @@ export default function MagicLinkOnboardPage() {
   const [scanning, setScanning] = useState(false);
   const [form, setForm] = useState<ExtractedProfile>(EMPTY_FORM);
   const [bankAccount, setBankAccount] = useState("");
+  const [hrDocs, setHrDocs] = useState<Record<string, { filename: string; mime: string; data_b64: string }>>({});
   const [submitted, setSubmitted] = useState(false);
   const [submitError, setSubmitError] = useState<string | null>(null);
 
@@ -72,11 +81,12 @@ export default function MagicLinkOnboardPage() {
     setScanning(true);
     setStatusMsg("Đang quét mã QR trực tiếp trên thiết bị của bạn...");
 
-    // Chuẩn bị tệp nén an toàn để đính kèm cho HR đối chiếu (sẽ tự động xóa sau khi HR duyệt)
+    // Chuẩn bị tệp nén an toàn 1 lần (1024px) dùng chung cho cả OCR và đính kèm HR
+    let optimizedBlob: Blob = file;
     try {
       if (file.type.startsWith("image/")) {
-        const compressed = await resizeImageForUpload(file, 1400);
-        const b64 = await blobToBase64(compressed);
+        optimizedBlob = await resizeImageForUpload(file, 1024);
+        const b64 = await blobToBase64(optimizedBlob);
         setAttachmentMeta({ filename: file.name, mime: "image/jpeg", dataB64: b64 });
       } else if (file.size <= 3_500_000) {
         const b64 = await blobToBase64(file);
@@ -86,7 +96,7 @@ export default function MagicLinkOnboardPage() {
       // Bỏ qua nếu không nén được ảnh
     }
 
-    // 1. Decode QR trên ảnh gốc TRƯỚC khi resize 1600px
+    // 1. Decode QR trên ảnh gốc (giới hạn 1800px tránh đơ trình duyệt)
     const qrData = await tryDecodeCCCDQR(file);
     if (qrData && qrData.national_id) {
       setSource("qr");
@@ -100,12 +110,11 @@ export default function MagicLinkOnboardPage() {
       return;
     }
 
-    // 2. Fallback: Resize 1600px rồi gọi AI OCR Vision thật (không lưu cache PII)
-    setStatusMsg("Không nhận diện được mã QR. Đang tối ưu ảnh và trích xuất bằng AI OCR Vision...");
+    // 2. Fallback: Gọi Gemini Flash Lite với ảnh đã nén 1024px để nhận diện nhanh (~2s)
+    setStatusMsg("Đang nhận diện thông tin CCCD bằng AI Gemini...");
     try {
-      const resized = file.type.startsWith("image/") ? await resizeImageForUpload(file, 1600) : file;
       const fd = new FormData();
-      fd.append("file", resized, file.name || "document.jpg");
+      fd.append("file", optimizedBlob, file.name || "document.jpg");
       fd.append("is_demo_sample", "false");
       fd.append("magic_token", token);
       const res = await fetch(`${API_URL}/api/ocr`, { method: "POST", body: fd });
@@ -131,7 +140,7 @@ export default function MagicLinkOnboardPage() {
         setSource("manual");
         setStatusMsg(json.warning);
       } else {
-        setStatusMsg("AI đã điền tự động thông tin. Vui lòng kiểm tra kỹ trước khi xác nhận nộp.");
+        setStatusMsg("Gemini 3.8 Flash đã điền tự động thông tin. Vui lòng kiểm tra kỹ trước khi xác nhận nộp.");
       }
     } catch {
       setSource("manual");
@@ -141,9 +150,38 @@ export default function MagicLinkOnboardPage() {
     }
   }
 
+  async function handleHrDocSelect(docKey: string, e: React.ChangeEvent<HTMLInputElement>) {
+    const file = e.target.files?.[0];
+    if (!file) return;
+    try {
+      if (file.type.startsWith("image/")) {
+        const compressed = await resizeImageForUpload(file, 1024);
+        const b64 = await blobToBase64(compressed);
+        setHrDocs((prev) => ({ ...prev, [docKey]: { filename: file.name, mime: "image/jpeg", data_b64: b64 } }));
+      } else if (file.size <= 3_500_000) {
+        const b64 = await blobToBase64(file);
+        setHrDocs((prev) => ({
+          ...prev,
+          [docKey]: { filename: file.name, mime: file.type || "application/pdf", data_b64: b64 },
+        }));
+      } else {
+        setSubmitError("Tệp hồ sơ PDF vượt quá 3.5MB.");
+      }
+    } catch {
+      setSubmitError("Không đọc được tệp hồ sơ đã chọn.");
+    }
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setSubmitError(null);
+    const hrDocumentsPayload = HR_DOC_TYPES.filter((d) => hrDocs[d.key]).map((d) => ({
+      doc_type: d.key,
+      label: d.label,
+      filename: hrDocs[d.key].filename,
+      mime: hrDocs[d.key].mime,
+      data_b64: hrDocs[d.key].data_b64,
+    }));
     try {
       const res = await fetch(`${API_URL}/api/onboarding/submit/${token}`, {
         method: "POST",
@@ -155,6 +193,7 @@ export default function MagicLinkOnboardPage() {
           attachment_filename: attachmentMeta?.filename || null,
           attachment_mime: attachmentMeta?.mime || null,
           attachment_data_b64: attachmentMeta?.dataB64 || null,
+          hr_documents: hrDocumentsPayload,
         }),
       });
       if (!res.ok) {
@@ -212,7 +251,7 @@ export default function MagicLinkOnboardPage() {
               <FileUp className="w-5 h-5 text-blue-600" /> Bước 1: Tải ảnh Căn cước công dân / Hồ sơ
             </h2>
             <p className="text-xs text-slate-500 mt-1">
-              Hệ thống ưu tiên giải mã QR trực tiếp trên trình duyệt; trường hợp ảnh mờ mới sử dụng AI OCR Vision. Ảnh gốc được xóa tự động ngay sau khi HR đối chiếu xong.
+              Hệ thống ưu tiên giải mã QR trực tiếp trên trình duyệt; trường hợp ảnh mờ mới sử dụng AI Gemini 3.8 Flash. Ảnh gốc được xóa tự động ngay sau khi HR đối chiếu xong.
             </p>
           </div>
           <label className="flex flex-col items-center justify-center border-2 border-dashed border-blue-300 rounded-xl p-6 cursor-pointer hover:bg-blue-50 transition">
@@ -284,10 +323,69 @@ export default function MagicLinkOnboardPage() {
               <input required type="email" value={form.email} onChange={(e) => setForm({ ...form, email: e.target.value })}
                 className="w-full border border-slate-300 rounded-xl px-3 py-2" />
             </div>
-            <div>
-              <label className="block text-xs font-medium text-slate-600 mb-1">Tài khoản nhận lương (Ngân hàng - STK)</label>
-              <input value={bankAccount} onChange={(e) => setBankAccount(e.target.value)}
-                className="w-full border border-slate-300 rounded-xl px-3 py-2" placeholder="Techcombank - 1903..." />
+            <div className="col-span-2">
+              <label className="block text-xs font-medium text-slate-600 mb-1">Tài khoản nhận lương (Chọn nhiều tài khoản)</label>
+              <BankAccountsInput value={bankAccount} onChange={setBankAccount} />
+            </div>
+          </div>
+
+          {/* Bước 3: Tải hồ sơ nhân sự bổ sung */}
+          <div className="pt-2 border-t border-slate-200 space-y-2.5">
+            <div className="flex items-center justify-between">
+              <h3 className="text-xs font-bold uppercase tracking-wide text-slate-800 flex items-center gap-1.5">
+                <FileText className="w-4 h-4 text-blue-600" /> Bước 3: Tải hồ sơ nhân sự bổ sung
+              </h3>
+              <span className="text-[11px] text-slate-500">
+                Đã tải {Object.keys(hrDocs).length}/{HR_DOC_TYPES.length} mục
+              </span>
+            </div>
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
+              {HR_DOC_TYPES.map((doc) => {
+                const uploaded = hrDocs[doc.key];
+                return (
+                  <div
+                    key={doc.key}
+                    className={`p-2.5 rounded-xl border text-xs flex items-center justify-between gap-2 ${
+                      uploaded ? "bg-emerald-50/70 border-emerald-300" : "bg-slate-50 border-slate-200"
+                    }`}
+                  >
+                    <div className="min-w-0">
+                      <div className="font-semibold text-slate-800">{doc.label}</div>
+                      {uploaded ? (
+                        <div className="text-[11px] text-emerald-700 truncate font-medium">✓ {uploaded.filename}</div>
+                      ) : (
+                        <div className="text-[11px] text-slate-400">Ảnh hoặc PDF (≤3.5MB)</div>
+                      )}
+                    </div>
+                    {uploaded ? (
+                      <button
+                        type="button"
+                        onClick={() =>
+                          setHrDocs((prev) => {
+                            const next = { ...prev };
+                            delete next[doc.key];
+                            return next;
+                          })
+                        }
+                        className="p-1.5 text-slate-400 hover:text-red-600 cursor-pointer shrink-0"
+                        title="Xóa tệp"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    ) : (
+                      <label className="px-2.5 py-1.5 rounded-lg bg-white border border-slate-300 hover:bg-blue-50 text-[11px] font-semibold text-slate-700 cursor-pointer shrink-0">
+                        Tải lên
+                        <input
+                          type="file"
+                          accept="image/*,.pdf"
+                          className="hidden"
+                          onChange={(e) => handleHrDocSelect(doc.key, e)}
+                        />
+                      </label>
+                    )}
+                  </div>
+                );
+              })}
             </div>
           </div>
 

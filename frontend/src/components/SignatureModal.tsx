@@ -83,6 +83,30 @@ export default function SignatureModal({
     setHasStroke(false);
   }
 
+  function drawPresetSignature() {
+    const canvas = canvasRef.current;
+    if (!canvas) return;
+    const ctx = canvas.getContext("2d");
+    if (!ctx) return;
+    ctx.fillStyle = "#ffffff";
+    ctx.fillRect(0, 0, canvas.width, canvas.height);
+    ctx.save();
+    ctx.fillStyle = "#1e3a8a";
+    ctx.font = "italic 600 36px 'Segoe Script', 'Brush Script MT', Georgia, cursive, serif";
+    ctx.textAlign = "center";
+    ctx.textBaseline = "middle";
+    ctx.fillText(employeeName || "Chữ ký điện tử", canvas.width / 2, canvas.height / 2 - 6);
+    ctx.strokeStyle = "#1e3a8a";
+    ctx.lineWidth = 1.6;
+    ctx.beginPath();
+    ctx.moveTo(canvas.width * 0.22, canvas.height * 0.68);
+    ctx.quadraticCurveTo(canvas.width * 0.5, canvas.height * 0.6, canvas.width * 0.78, canvas.height * 0.67);
+    ctx.stroke();
+    ctx.restore();
+    setHasStroke(true);
+    setErr(null);
+  }
+
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
     setErr(null);
@@ -127,15 +151,24 @@ export default function SignatureModal({
         </div>
 
         <div className="space-y-1.5">
-          <div className="flex items-center justify-between text-xs">
-            <span className="font-semibold text-slate-700">1. Ký chữ ký tay vào khung dưới đây *</span>
-            <button
-              type="button"
-              onClick={clearCanvas}
-              className="inline-flex items-center gap-1 text-slate-500 hover:text-red-600 font-medium cursor-pointer"
-            >
-              <Eraser className="w-3.5 h-3.5" /> Xóa ký lại
-            </button>
+          <div className="flex items-center justify-between text-xs gap-2 flex-wrap">
+            <span className="font-semibold text-slate-700">1. Ký chữ ký tay hoặc chọn chữ ký mẫu *</span>
+            <div className="flex items-center gap-3">
+              <button
+                type="button"
+                onClick={drawPresetSignature}
+                className="inline-flex items-center gap-1 text-blue-600 hover:text-blue-700 font-semibold cursor-pointer"
+              >
+                <PenTool className="w-3.5 h-3.5" /> Tạo chữ ký mẫu theo tên
+              </button>
+              <button
+                type="button"
+                onClick={clearCanvas}
+                className="inline-flex items-center gap-1 text-slate-500 hover:text-red-600 font-medium cursor-pointer"
+              >
+                <Eraser className="w-3.5 h-3.5" /> Xóa ký lại
+              </button>
+            </div>
           </div>
           <div className="border-2 border-dashed border-slate-300 rounded-xl overflow-hidden bg-white">
             <canvas

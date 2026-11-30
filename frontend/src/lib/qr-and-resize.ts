@@ -45,12 +45,20 @@ function loadImageElement(file: File): Promise<HTMLImageElement> {
 export async function tryDecodeCCCDQR(file: File): Promise<Partial<ExtractedProfile> | null> {
   try {
     const img = await loadImageElement(file);
+    const maxQrDim = 1800;
+    let w = img.naturalWidth;
+    let h = img.naturalHeight;
+    if (w > maxQrDim || h > maxQrDim) {
+      const ratio = Math.min(maxQrDim / w, maxQrDim / h);
+      w = Math.round(w * ratio);
+      h = Math.round(h * ratio);
+    }
     const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
+    canvas.width = w;
+    canvas.height = h;
     const ctx = canvas.getContext("2d");
     if (!ctx) return null;
-    ctx.drawImage(img, 0, 0);
+    ctx.drawImage(img, 0, 0, w, h);
     const imgData = ctx.getImageData(0, 0, canvas.width, canvas.height);
     const code = jsQR(imgData.data, imgData.width, imgData.height);
     if (!code || !code.data) return null;
