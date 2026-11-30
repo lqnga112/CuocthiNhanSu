@@ -818,7 +818,7 @@ export default function TalentFlowHome() {
           </div>
         )}
 
-        <main key={tab} className="flex-1 p-6 max-w-7xl w-full mx-auto space-y-6 animate-fade-up">
+        <main key={tab} className="flex-1 px-6 py-5 max-w-[1680px] w-full mx-auto space-y-6 animate-fade-up">
           {/* TAB 1: DASHBOARD & ALERTS */}
           {tab === "alerts" && alerts && (
             <div className="space-y-6">

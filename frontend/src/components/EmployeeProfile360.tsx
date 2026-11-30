@@ -732,7 +732,7 @@ export default function EmployeeProfile360({
                 </div>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs items-start">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Loại hợp đồng</label>
                   <select
@@ -1156,7 +1156,7 @@ export default function EmployeeProfile360({
                 </span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs items-end">
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs items-start">
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Hình thức biến động</label>
                   <select
@@ -1231,8 +1231,8 @@ export default function EmployeeProfile360({
                   </select>
                 </div>
                 <div>
-                  <div className="flex items-center justify-between mb-1">
-                    <label className="block font-semibold text-slate-600">Mức lương mới (VNĐ)</label>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block font-semibold text-slate-600 whitespace-nowrap">Mức lương mới (VNĐ)</label>
                     <button
                       type="button"
                       disabled={loadingSalary || !movForm.position_id}
@@ -1252,10 +1252,11 @@ export default function EmployeeProfile360({
                           setLoadingSalary(false);
                         }
                       }}
-                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                      title="Gợi ý lương theo Vị trí & Thâm niên (+4%/năm)"
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 whitespace-nowrap cursor-pointer disabled:opacity-50"
                     >
-                      <Sparkles className="w-3 h-3" />
-                      {loadingSalary ? "Đang tính..." : "Gợi ý theo Vị trí & Thâm niên"}
+                      <Sparkles className="w-3 h-3 shrink-0" />
+                      {loadingSalary ? "Đang tính..." : "Gợi ý lương"}
                     </button>
                   </div>
                   <MoneyInput
@@ -1704,7 +1705,7 @@ export default function EmployeeProfile360({
 
               {user.role === "hr_admin" && emp.current_status === "resigned" && (
                 <>
-                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs items-end">
+                  <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs items-start">
                     <div>
                       <label className="block font-semibold text-slate-600 mb-1">Ngày bắt đầu làm lại *</label>
                       <input
