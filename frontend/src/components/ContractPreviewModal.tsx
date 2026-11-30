@@ -221,42 +221,50 @@ export default function ContractPreviewModal({
   onSignClick,
 }: ContractPreviewModalProps) {
   return (
-    <div className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex flex-col items-center p-4 overflow-y-auto">
-      {/* Top Action Toolbar */}
-      <div className="w-full max-w-3xl bg-slate-900 text-white rounded-t-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10 print:hidden">
-        <div className="text-sm font-semibold">
-          Xem trước Văn bản Chuẩn A4 — <span className="text-indigo-300">{data.contract_code}</span>
+    <div
+      onClick={onClose}
+      className="fixed inset-0 z-50 bg-slate-900/60 backdrop-blur-xs flex flex-col items-center p-4 overflow-y-auto cursor-pointer"
+    >
+      <div
+        onClick={(e) => e.stopPropagation()}
+        className="w-full max-w-3xl cursor-default"
+      >
+        {/* Top Action Toolbar */}
+        <div className="w-full bg-slate-900 text-white rounded-t-2xl px-5 py-3 flex flex-wrap items-center justify-between gap-3 sticky top-0 z-10 print:hidden">
+          <div className="text-sm font-semibold">
+            Xem trước Văn bản Chuẩn A4 — <span className="text-indigo-300">{data.contract_code}</span>
+          </div>
+          <div className="flex items-center gap-2">
+            <button
+              onClick={() => window.print()}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold cursor-pointer transition"
+            >
+              <Printer className="w-3.5 h-3.5" /> In / Xuất PDF
+            </button>
+            <button
+              onClick={() => onDownloadDocx(true)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold cursor-pointer transition"
+            >
+              <FileDown className="w-3.5 h-3.5" /> Tải .docx (Có chữ ký)
+            </button>
+            <button
+              onClick={() => onDownloadDocx(false)}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold cursor-pointer transition"
+            >
+              <FileDown className="w-3.5 h-3.5" /> Tải .docx (Không chữ ký)
+            </button>
+            <button
+              onClick={onClose}
+              className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
+            >
+              <X className="w-5 h-5" />
+            </button>
+          </div>
         </div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={() => window.print()}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold cursor-pointer transition"
-          >
-            <Printer className="w-3.5 h-3.5" /> In / Xuất PDF
-          </button>
-          <button
-            onClick={() => onDownloadDocx(true)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-indigo-600 hover:bg-indigo-500 text-xs font-bold cursor-pointer transition"
-          >
-            <FileDown className="w-3.5 h-3.5" /> Tải .docx (Có chữ ký)
-          </button>
-          <button
-            onClick={() => onDownloadDocx(false)}
-            className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-slate-700 hover:bg-slate-600 text-xs font-semibold cursor-pointer transition"
-          >
-            <FileDown className="w-3.5 h-3.5" /> Tải .docx (Không chữ ký)
-          </button>
-          <button
-            onClick={onClose}
-            className="p-1.5 rounded-lg text-slate-400 hover:text-white cursor-pointer"
-          >
-            <X className="w-5 h-5" />
-          </button>
-        </div>
-      </div>
 
-      {/* A4 Document Sheet */}
-      <ContractDocumentSheet data={data} canSign={canSign} onSignClick={onSignClick} />
+        {/* A4 Document Sheet */}
+        <ContractDocumentSheet data={data} canSign={canSign} onSignClick={onSignClick} />
+      </div>
     </div>
   );
 }
