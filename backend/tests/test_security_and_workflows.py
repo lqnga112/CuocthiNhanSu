@@ -190,6 +190,7 @@ def test_env():
 
             cur.execute("DELETE FROM onboarding_submissions WHERE email LIKE %s", (f"%{tag}%",))
             cur.execute("DELETE FROM onboarding_tokens WHERE email LIKE %s", (f"%{tag}%",))
+            cur.execute("DELETE FROM candidate_offers WHERE email LIKE %s", (f"%{tag}%",))
             if created_emp_ids:
                 cur.execute("DELETE FROM users WHERE employee_id = ANY(%s::uuid[])", (created_emp_ids,))
                 cur.execute("DELETE FROM employees WHERE id = ANY(%s::uuid[])", (created_emp_ids,))
@@ -432,7 +433,7 @@ def test_contract_creation_and_approval_rbac(test_env):
         "employee_id": emp1_id,
         "contract_type": "fixed_term",
         "position_id": pos_id,
-        "salary": 16000000,
+        "salary": 15000000,
         "valid_from": (date.today() + timedelta(days=1)).isoformat(),
         "valid_to": (date.today() + timedelta(days=365)).isoformat(),
         "reason": "Gia hạn hợp đồng định kỳ",
@@ -441,6 +442,9 @@ def test_contract_creation_and_approval_rbac(test_env):
 
     # Employee cannot create contract
     assert client.post("/api/contracts", headers=emp1_h, json=payload).status_code == 403
+    assert client.post(
+        "/api/contracts", headers=hr_h, json={**payload, "salary": 16000000}
+    ).status_code == 403
 
     # HR Admin creates contract -> bắn về Nhân sự & Trưởng phòng xác nhận trước
     r_create = client.post("/api/contracts", headers=hr_h, json=payload)
@@ -467,16 +471,23 @@ def test_contract_creation_and_approval_rbac(test_env):
     r_fb = client.post(
         f"/api/contracts/{contract_id}/confirm-review",
         headers=emp1_h,
-        json={"action": "feedback", "feedback_note": "Sai mức lương thỏa thuận, cần sửa thành 16.5tr"},
+        json={"action": "feedback", "feedback_note": "Sai thông tin hợp đồng, cần kiểm tra lại"},
     )
     assert r_fb.status_code == 200
     assert r_fb.json()["status"] == "feedback_requested"
 
-    # HR revises contract and resends to Employee & Dept Manager
+    # HR cannot change salary while revising; a manager must propose a new one.
+    assert client.patch(
+        f"/api/contracts/{contract_id}/revise",
+        headers=hr_h,
+        json={**payload, "salary": 16500000, "reason": "Đổi lương"},
+    ).status_code == 403
+
+    # HR revises non-salary information and resends it.
     r_rev = client.patch(
         f"/api/contracts/{contract_id}/revise",
         headers=hr_h,
-        json={**payload, "salary": 16500000, "reason": "Đã điều chỉnh lương theo phản hồi"},
+        json={**payload, "reason": "Đã điều chỉnh thông tin theo phản hồi"},
     )
     assert r_rev.status_code == 200
 
@@ -521,8 +532,8 @@ def test_contract_creation_and_approval_rbac(test_env):
     assert r_dec.json()["status"] == "sign_declined"
 
 
-def test_salary_proposal_three_tier_workflow(test_env):
-    """Requirement 2: Trưởng phòng đề xuất lương -> Giám đốc duyệt -> Thả xuống HR đồng ý."""
+def test_salary_proposal_director_decision_hr_read_only(test_env):
+    """Trưởng phòng đề xuất, Giám đốc duyệt, HR chỉ xem kết quả."""
     hr_h = test_env["headers_for"](test_env["u_hr"])
     mgr1_h = test_env["headers_for"](test_env["u_mgr1"])
     mgr2_h = test_env["headers_for"](test_env["u_mgr2"])
@@ -556,20 +567,51 @@ def test_salary_proposal_three_tier_workflow(test_env):
     assert r_prop.status_code == 200
     req_id = r_prop.json()["approval_request_id"]
     assert r_prop.json()["required_approver_role"] == "director"
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT payload_json FROM approval_requests WHERE id = %s", (req_id,))
+        assert float(cur.fetchone()["payload_json"]["old_salary"]) == 15000000
 
     # HR cannot approve before Director approves
     assert client.post(f"/api/approvals/{req_id}/decide", headers=hr_h, json={"decision": "approved"}).status_code == 403
 
-    # Step 2: Director approves -> forwarded down to HR
+    # Step 2: Director approves and finalizes the salary
     r_dir = client.post(f"/api/approvals/{req_id}/decide", headers=dir_h, json={"decision": "approved"})
     assert r_dir.status_code == 200
-    assert r_dir.json()["status"] == "forwarded_to_hr"
-    assert r_dir.json()["next_approver_role"] == "hr_admin"
+    assert r_dir.json()["status"] == "approved"
 
-    # Step 3: HR confirms -> finalized & addendum issued
+    # HR can see the completed proposal but cannot decide it
+    r_list = client.get("/api/approvals", headers=hr_h)
+    assert any(str(item["id"]) == req_id and item["status"] == "approved" for item in r_list.json())
     r_hr = client.post(f"/api/approvals/{req_id}/decide", headers=hr_h, json={"decision": "approved"})
-    assert r_hr.status_code == 200
-    assert r_hr.json()["status"] == "approved"
+    assert r_hr.status_code in (400, 403)
+
+
+def test_rehire_salary_is_proposed_by_manager_not_hr(test_env):
+    emp_id = test_env["emp1_id"]
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE employees SET current_status = 'resigned' WHERE id = %s", (emp_id,))
+        conn.commit()
+
+    payload = {
+        "employee_id": emp_id,
+        "hire_date": (date.today() + timedelta(days=7)).isoformat(),
+        "department_id": test_env["dept1_id"],
+        "position_id": test_env["pos_id"],
+        "level_name": "Senior",
+        "salary": 23000000,
+        "reason": "Tái tuyển dụng theo nhu cầu phòng ban",
+    }
+    headers_for = test_env["headers_for"]
+    assert client.post("/api/offboarding/rehire", headers=headers_for(test_env["u_hr"]), json=payload).status_code == 403
+    assert client.post("/api/offboarding/rehire", headers=headers_for(test_env["u_mgr2"]), json=payload).status_code == 403
+    proposal = client.post("/api/offboarding/rehire", headers=headers_for(test_env["u_mgr1"]), json=payload)
+    assert proposal.status_code == 200
+    req_id = proposal.json()["approval_request_id"]
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT payload_json, required_approver_role FROM approval_requests WHERE id = %s", (req_id,))
+        request = cur.fetchone()
+    assert request["required_approver_role"] == "director"
+    assert float(request["payload_json"]["salary"]) == 23000000
 
 
 def test_legal_rulebook_preserves_old_history_immutably(test_env):
@@ -628,31 +670,23 @@ def test_magic_link_onboarding_flow(test_env):
     tag = test_env["tag"]
     emp1_h = test_env["headers_for"](test_env["u_emp1"])
     hr_h = test_env["headers_for"](test_env["u_hr"])
+    mgr_h = test_env["headers_for"](test_env["u_mgr1"])
+    dir_h = test_env["headers_for"](test_env["u_dir"])
     cand_email = f"candidate.{tag}@test.local"
 
-    # Employee cannot create magic link
-    assert client.post(
-        "/api/onboarding/magic-link",
-        headers=emp1_h,
-        json={
-            "email": cand_email,
-            "target_department_id": test_env["dept1_id"],
-            "target_position_id": test_env["pos_id"],
-            "proposed_salary": 12000000,
-        },
-    ).status_code == 403
-
-    # HR Admin creates magic link
-    r_ml = client.post(
-        "/api/onboarding/magic-link",
-        headers=hr_h,
-        json={
-            "email": cand_email,
-            "target_department_id": test_env["dept1_id"],
-            "target_position_id": test_env["pos_id"],
-            "proposed_salary": 12000000,
-        },
-    )
+    offer_payload = {
+        "full_name": f"Ung Vien {tag}", "email": cand_email,
+        "department_id": test_env["dept1_id"], "position_id": test_env["pos_id"],
+        "proposed_salary": 12000000, "reason": "Nhu cầu tuyển mới của phòng ban",
+    }
+    assert client.post("/api/onboarding/offers", headers=emp1_h, json=offer_payload).status_code == 403
+    assert client.post("/api/onboarding/offers", headers=hr_h, json=offer_payload).status_code == 403
+    assert client.post("/api/onboarding/magic-link", headers=dir_h).status_code == 410
+    r_offer = client.post("/api/onboarding/offers", headers=mgr_h, json=offer_payload)
+    assert r_offer.status_code == 200
+    offer_id = r_offer.json()["id"]
+    assert client.get("/api/onboarding/offers", headers=hr_h).status_code == 403
+    r_ml = client.post(f"/api/onboarding/offers/{offer_id}/decide", headers=dir_h, json={"decision": "approved"})
     assert r_ml.status_code == 200
     raw_token = r_ml.json()["magic_link"].rsplit("/", 1)[-1]
 
@@ -679,15 +713,68 @@ def test_magic_link_onboarding_flow(test_env):
     assert client.get(f"/api/onboarding/verify/{raw_token}").status_code == 400
     assert client.post(f"/api/onboarding/submit/{raw_token}", json=submit_payload).status_code == 400
 
+    # HR returns incomplete paperwork; the candidate can use the newly issued link.
+    r_reject = client.post(
+        f"/api/onboarding/submissions/{sub_id}/reject", headers=hr_h,
+        json={"reject_reason": "Cần bổ sung giấy tờ", "reissue_magic_link": True},
+    )
+    assert r_reject.status_code == 200
+    raw_token = r_reject.json()["reissued_magic_link"].rsplit("/", 1)[-1]
+    assert client.get(f"/api/onboarding/verify/{raw_token}").status_code == 200
+    r_resubmit = client.post(f"/api/onboarding/submit/{raw_token}", json=submit_payload)
+    assert r_resubmit.status_code == 200
+    sub_id = r_resubmit.json()["submission_id"]
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("UPDATE onboarding_tokens SET proposed_salary=99000000 WHERE id=(SELECT token_id FROM onboarding_submissions WHERE id=%s)", (sub_id,))
+        conn.commit()
+    hr_submissions = client.get("/api/onboarding/submissions", headers=hr_h).json()
+    assert float(next(s for s in hr_submissions if str(s["id"]) == sub_id)["proposed_salary"]) == 12000000
+
     # HR Admin approves submission -> creates employee, probation contract, and user with random password != "1"
     r_app = client.post(f"/api/onboarding/submissions/{sub_id}/approve", headers=hr_h)
     assert r_app.status_code == 200
     with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT salary FROM contracts WHERE contract_code = %s", (r_app.json()["contract_code"],))
+        assert float(cur.fetchone()["salary"]) == 12000000
         cur.execute("SELECT password_hash, must_change_password FROM users WHERE email = %s", (cand_email,))
         u = cur.fetchone()
         assert u is not None
         assert u["must_change_password"] is True
         assert not verify_password("1", u["password_hash"])
+
+
+def test_candidate_offer_return_and_resubmit(test_env):
+    headers_for = test_env["headers_for"]
+    mgr_h = headers_for(test_env["u_mgr1"])
+    other_mgr_h = headers_for(test_env["u_mgr2"])
+    dir_h = headers_for(test_env["u_dir"])
+    hr_h = headers_for(test_env["u_hr"])
+    payload = {
+        "full_name": "Ứng viên kiểm thử",
+        "email": f"offer.{test_env['tag']}@test.local",
+        "department_id": test_env["dept1_id"],
+        "position_id": test_env["pos_id"],
+        "proposed_salary": 11000000,
+        "reason": "Bổ sung nhân sự",
+    }
+    assert client.post("/api/onboarding/offers", headers=other_mgr_h, json=payload).status_code == 403
+    created = client.post("/api/onboarding/offers", headers=mgr_h, json=payload)
+    assert created.status_code == 200
+    offer_id = created.json()["id"]
+    assert client.post("/api/onboarding/offers", headers=mgr_h, json=payload).status_code == 409
+    assert client.post(f"/api/onboarding/offers/{offer_id}/decide", headers=hr_h, json={"decision": "approved"}).status_code == 403
+    returned = client.post(f"/api/onboarding/offers/{offer_id}/decide", headers=dir_h,
+                           json={"decision": "returned", "feedback_note": "Điều chỉnh mức lương"})
+    assert returned.status_code == 200
+    revised = {**payload, "proposed_salary": 12000000, "reason": "Điều chỉnh theo phản hồi"}
+    assert client.put(f"/api/onboarding/offers/{offer_id}", headers=other_mgr_h, json=revised).status_code == 403
+    assert client.put(f"/api/onboarding/offers/{offer_id}", headers=mgr_h, json=revised).status_code == 200
+    approved = client.post(f"/api/onboarding/offers/{offer_id}/decide", headers=dir_h, json={"decision": "approved"})
+    assert approved.status_code == 200
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT o.proposed_salary AS offer_salary, t.proposed_salary AS link_salary FROM candidate_offers o JOIN onboarding_tokens t ON t.offer_id=o.id WHERE o.id=%s", (offer_id,))
+        amounts = cur.fetchone()
+    assert float(amounts["offer_salary"]) == float(amounts["link_salary"]) == 12000000
 
 
 def test_offboarding_flow_and_authorization(test_env):

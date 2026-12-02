@@ -250,7 +250,9 @@ def check_rehire_risk(employee_id: str, user: dict[str, Any] = Depends(require_r
 
 
 @router.post("/rehire")
-def submit_rehire(body: RehireRequest, user: dict[str, Any] = Depends(require_roles("hr_admin"))):
+def submit_rehire(body: RehireRequest, user: dict[str, Any] = Depends(require_roles("dept_manager"))):
+    if user.get("employee_id") and str(user["employee_id"]) == body.employee_id:
+        raise HTTPException(status_code=403, detail="Không được tự đề xuất tái tuyển dụng cho chính mình.")
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute("SELECT current_status FROM employees WHERE id = %s", (body.employee_id,))
         emp = cur.fetchone()
@@ -258,6 +260,10 @@ def submit_rehire(body: RehireRequest, user: dict[str, Any] = Depends(require_ro
             raise HTTPException(status_code=404, detail="Không tìm thấy nhân sự")
         if emp["current_status"] != "resigned":
             raise HTTPException(status_code=400, detail="Chỉ tuyển lại được nhân sự đang ở trạng thái đã nghỉ việc (resigned).")
+        if str(body.department_id) != str(user.get("department_id")):
+            raise HTTPException(status_code=403, detail="Trưởng phòng chỉ được đề xuất tái tuyển dụng vào phòng ban mình quản lý.")
+        if body.salary <= 0:
+            raise HTTPException(status_code=400, detail="Mức lương đề xuất phải lớn hơn 0 VNĐ.")
 
         risk = check_rehire_risk(body.employee_id, user)
         payload = {

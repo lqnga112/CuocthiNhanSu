@@ -5,6 +5,7 @@ from fastapi import APIRouter, Depends, HTTPException
 from pydantic import BaseModel
 from app.db import get_conn, write_audit_log
 from app.security import get_current_user, get_system_date, require_roles
+from app.salary_policy import current_salary, require_recorded_salary
 
 router = APIRouter(prefix="/api/movements", tags=["movements"])
 
@@ -113,6 +114,7 @@ def propose_movement(body: MovementCreateRequest, user: dict[str, Any] = Depends
         raise HTTPException(status_code=400, detail="Sửa hồi tố phải có ngày hiệu lực trong quá khứ hoặc hiện tại.")
 
     with get_conn() as conn, conn.cursor() as cur:
+        require_recorded_salary(cur, body.employee_id, body.salary)
         cur.execute("SELECT id, hire_date FROM employment_periods WHERE employee_id = %s AND status = 'active' ORDER BY period_number DESC LIMIT 1", (body.employee_id,))
         period = cur.fetchone()
         if not period:
@@ -202,7 +204,7 @@ def dept_manager_propose_salary(
     user: dict[str, Any] = Depends(require_roles("dept_manager")),
 ):
     """
-    Luồng 3 cấp: Trưởng phòng đề xuất lương -> Ban Giám đốc phê duyệt -> Thả xuống HR đồng ý & ban hành.
+    Trưởng phòng đề xuất lương; Ban Giám đốc phê duyệt và HR chỉ xem kết quả.
     """
     if not body.reason.strip():
         raise HTTPException(status_code=400, detail="Bắt buộc nhập lý do đề xuất điều chỉnh lương.")
@@ -234,16 +236,7 @@ def dept_manager_propose_salary(
         if body.effective_date < period["hire_date"]:
             raise HTTPException(status_code=400, detail=f"Ngày hiệu lực ({body.effective_date}) không được sớm hơn ngày vào làm ({period['hire_date']}).")
 
-        cur.execute(
-            """
-            SELECT salary, valid_from FROM career_movements
-            WHERE employee_id = %s AND superseded_at IS NULL
-            ORDER BY valid_from DESC, recorded_at DESC LIMIT 1
-            """,
-            (body.employee_id,),
-        )
-        last_mov = cur.fetchone()
-        old_salary = float(last_mov["salary"]) if last_mov else 0.0
+        old_salary = float(current_salary(cur, body.employee_id))
         inc_pct = round(((body.proposed_salary - old_salary) / old_salary) * 100, 2) if old_salary > 0 else 0.0
 
         level_name = (body.new_level_name or emp["level_name"] or "Middle").strip()
@@ -284,7 +277,7 @@ def dept_manager_propose_salary(
                 (
                     dir_u["id"],
                     f"Đề xuất lương từ Trưởng phòng: {emp['employee_code']}",
-                    f"Trưởng phòng {user['full_name']} đề xuất điều chỉnh lương cho {emp['full_name']} từ {old_sal_str} lên {new_sal_str} ({inc_pct:+.1f}%). Sau khi Giám đốc duyệt sẽ chuyển xuống HR xác nhận.",
+                    f"Trưởng phòng {user['full_name']} đề xuất điều chỉnh lương cho {emp['full_name']} từ {old_sal_str} lên {new_sal_str} ({inc_pct:+.1f}%). Chờ Giám đốc phê duyệt.",
                 ),
             )
 
@@ -297,5 +290,5 @@ def dept_manager_propose_salary(
             "approval_request_id": str(req["id"]),
             "required_approver_role": "director",
             "workflow_stage": "director_approval",
-            "message": "Đã gửi đề xuất điều chỉnh lương lên Ban Giám đốc phê duyệt. Sau khi Giám đốc duyệt sẽ chuyển xuống Phòng Nhân sự (HR) xác nhận.",
+            "message": "Đã gửi đề xuất điều chỉnh lương lên Ban Giám đốc phê duyệt.",
         }

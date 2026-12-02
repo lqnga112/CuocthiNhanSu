@@ -99,6 +99,8 @@ export default function EmployeeProfile360({
     new_level_name: empDetail.employee?.level_name || "Middle",
     reason: "",
   });
+  const approvedSalary = Number(empDetail.approved_salary || 0);
+  const approvedBaseSalary = Number(empDetail.approved_base_salary_reference || approvedSalary);
 
   const getPositionsByDept = (deptId: string) => {
     const matched = meta.positions.filter((p) => p.department_id === deptId);
@@ -859,8 +861,9 @@ export default function EmployeeProfile360({
                     <div>
                       <label className="block font-semibold text-slate-700 mb-1">Mức lương chính thức (VNĐ)</label>
                       <MoneyInput
-                        value={probEvalForm.official_salary}
+                        value={user.role === "hr_admin" ? approvedSalary : probEvalForm.official_salary}
                         onChange={(val) => setProbEvalForm({ ...probEvalForm, official_salary: val })}
+                        readOnly={user.role === "hr_admin"}
                       />
                     </div>
                     <div>
@@ -899,6 +902,7 @@ export default function EmployeeProfile360({
                         body: JSON.stringify({
                           ...probEvalForm,
                           employee_id: emp.id,
+                          official_salary: user.role === "hr_admin" ? approvedSalary : probEvalForm.official_salary,
                         }),
                       });
                       setProbEvalPreview(res);
@@ -980,15 +984,17 @@ export default function EmployeeProfile360({
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Mức lương hợp đồng (VNĐ)</label>
                   <MoneyInput
-                    value={contractForm.salary}
+                    value={approvedSalary}
                     onChange={(val) => setContractForm({ ...contractForm, salary: val })}
+                    readOnly
                   />
                 </div>
                 <div>
                   <label className="block font-semibold text-slate-600 mb-1">Lương chính thức tham chiếu (Điều 26)</label>
                   <MoneyInput
-                    value={contractForm.base_salary_reference}
+                    value={approvedBaseSalary}
                     onChange={(val) => setContractForm({ ...contractForm, base_salary_reference: val })}
+                    readOnly
                   />
                 </div>
                 <div>
@@ -1053,7 +1059,7 @@ export default function EmployeeProfile360({
                     try {
                       const res = await apiFetch<any>("/api/contract-audit", {
                         method: "POST",
-                        body: JSON.stringify({ ...contractForm, employee_id: emp.id, valid_to: contractForm.valid_to || null }),
+                        body: JSON.stringify({ ...contractForm, employee_id: emp.id, salary: approvedSalary, base_salary_reference: approvedBaseSalary, valid_to: contractForm.valid_to || null }),
                       });
                       setAuditPreview(res);
                     } catch (e: unknown) {
@@ -1069,7 +1075,7 @@ export default function EmployeeProfile360({
                     try {
                       const res = await apiFetch<any>("/api/contracts", {
                         method: "POST",
-                        body: JSON.stringify({ ...contractForm, employee_id: emp.id, valid_to: contractForm.valid_to || null }),
+                        body: JSON.stringify({ ...contractForm, employee_id: emp.id, salary: approvedSalary, base_salary_reference: approvedBaseSalary, valid_to: contractForm.valid_to || null }),
                       });
                       showToast(`Đã gửi trình duyệt hợp đồng tới ${ROLE_LABELS[res.required_approver_role] || res.required_approver_role}!`);
                       await onRefreshAll();
@@ -1496,8 +1502,9 @@ export default function EmployeeProfile360({
                   </div>
                   <MoneyInput
                     placeholder="Mức lương mới"
-                    value={movForm.salary}
+                    value={approvedSalary}
                     onChange={(val) => setMovForm({ ...movForm, salary: val })}
+                    readOnly
                     className="w-full border border-slate-300 rounded-lg px-3 py-2"
                   />
                 </div>
@@ -1526,16 +1533,6 @@ export default function EmployeeProfile360({
                     <div className="flex items-center gap-2">
                       <button
                         type="button"
-                        onClick={() => {
-                          setMovForm({ ...movForm, salary: salarySuggestion.recommended_salary });
-                          showToast(`Đã áp dụng mức lương đề xuất ${formatVND(salarySuggestion.recommended_salary)}`);
-                        }}
-                        className="px-3 py-1.5 rounded-lg bg-blue-600 hover:bg-blue-700 text-white font-bold text-xs cursor-pointer"
-                      >
-                        Áp dụng mức lương này
-                      </button>
-                      <button
-                        type="button"
                         onClick={() => setSalarySuggestion(null)}
                         className="text-xs text-slate-500 hover:text-slate-800 cursor-pointer"
                       >
@@ -1558,6 +1555,7 @@ export default function EmployeeProfile360({
                         body: JSON.stringify({
                           ...movForm,
                           employee_id: emp.id,
+                          salary: approvedSalary,
                           is_retroactive: movForm.movement_type === "retroactive_fix",
                         }),
                       });
@@ -1575,15 +1573,15 @@ export default function EmployeeProfile360({
             </div>
           )}
 
-          {/* LUỒNG 3 CẤP: TRƯỞNG PHÒNG ĐỀ XUẤT LƯƠNG -> GIÁM ĐỐC DUYỆT -> THẢ XUỐNG HR ĐỒNG Ý */}
+          {/* Trưởng phòng đề xuất lương; Giám đốc duyệt; HR xem kết quả. */}
           {user.role === "dept_manager" && emp.current_status !== "resigned" && user.employee_id !== emp.id && (
             <div className="bg-indigo-50/60 rounded-2xl border border-indigo-200 shadow-sm p-5 space-y-4">
               <div>
                 <h3 className="font-bold text-indigo-950 text-sm uppercase tracking-wide flex items-center gap-2">
-                  <TrendingUp className="w-4 h-4 text-indigo-600" /> Trưởng phòng Đề xuất Điều chỉnh Lương (3 Cấp: TP → Giám đốc → HR)
+                  <TrendingUp className="w-4 h-4 text-indigo-600" /> Trưởng phòng Đề xuất Điều chỉnh Lương (TP → Giám đốc)
                 </h3>
                 <p className="text-xs text-indigo-800 mt-0.5">
-                  Bước 1: Trưởng phòng đề xuất mức lương mới → Bước 2: Ban Giám đốc phê duyệt → Bước 3: Thả xuống Phòng Nhân sự (HR) xác nhận đồng ý &amp; ban hành Phụ lục.
+                  Bước 1: Trưởng phòng đề xuất mức lương mới → Bước 2: Ban Giám đốc phê duyệt và phát hành Phụ lục. HR xem mức lương đã duyệt.
                 </p>
               </div>
 
@@ -2049,7 +2047,7 @@ export default function EmployeeProfile360({
                 </div>
               )}
 
-              {user.role === "hr_admin" && emp.current_status === "resigned" && (
+              {user.role === "dept_manager" && emp.current_status === "resigned" && (
                 <>
                   <div className="grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs items-start">
                     <div>
@@ -2081,7 +2079,7 @@ export default function EmployeeProfile360({
                   <button
                     onClick={async () => {
                       try {
-                        await apiFetch("/api/offboarding/rehire", { method: "POST", body: JSON.stringify({ ...rehireForm, employee_id: emp.id }) });
+                        await apiFetch("/api/offboarding/rehire", { method: "POST", body: JSON.stringify({ ...rehireForm, employee_id: emp.id, department_id: user.department_id }) });
                         showToast("Đã trình duyệt Tuyển dụng lại (Đợt 2) tới Ban Giám đốc!");
                         await onRefreshAll();
                       } catch (e: unknown) {
@@ -2391,15 +2389,17 @@ export default function EmployeeProfile360({
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Mức lương mới (VNĐ)</label>
                 <MoneyInput
-                  value={reviseForm.salary}
+                  value={Number(revisingContract?.salary || 0)}
                   onChange={(val) => setReviseForm({ ...reviseForm, salary: val })}
+                  readOnly
                 />
               </div>
               <div>
                 <label className="block font-semibold text-slate-600 mb-1">Lương tham chiếu (Điều 26)</label>
                 <MoneyInput
-                  value={reviseForm.base_salary_reference}
+                  value={Number(revisingContract?.base_salary_reference || revisingContract?.salary || 0)}
                   onChange={(val) => setReviseForm({ ...reviseForm, base_salary_reference: val })}
+                  readOnly
                 />
               </div>
               <div>
@@ -2457,6 +2457,8 @@ export default function EmployeeProfile360({
                       method: "PATCH",
                       body: JSON.stringify({
                         ...reviseForm,
+                        salary: Number(revisingContract.salary),
+                        base_salary_reference: Number(revisingContract.base_salary_reference || revisingContract.salary),
                         valid_to: reviseForm.valid_to || null,
                       }),
                     });

@@ -22,6 +22,12 @@
    - `database/schema.sql` (15 bảng chuẩn bitemporal, audit log, trigger PII)
    - `database/seed.sql` (18 hồ sơ nhân sự mẫu)
    - `database/migration_v5_production.sql` (Cập nhật schema V5 chữ ký số, avatar onboarding, token version và tài khoản mật khẩu tạm thời)
+   - `database/migration_v6_legal_watchdog.sql`
+   - `database/migration_v7_workflows_and_legal_history.sql`
+   - `database/migration_v8_salary_authority.sql` (chuyển đề xuất lương đang chờ HR về Giám đốc; chạy một lần khi nâng cấp)
+   - `database/migration_v9_candidate_offers.sql` (hồ sơ đề xuất ứng viên trước khi gửi liên kết tiếp nhận)
+
+Luồng tiếp nhận: Trưởng phòng tạo đề xuất ứng viên và mức lương → Giám đốc duyệt → hệ thống phát hành liên kết và gửi email → ứng viên nộp hồ sơ → HR chọn phòng ban, ứng viên và tiếp nhận. Hợp đồng thử việc lấy mức lương từ đề xuất đã duyệt.
 
 ### 2. Backend (FastAPI — Port 8000)
 ```bash

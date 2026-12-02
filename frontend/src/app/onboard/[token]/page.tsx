@@ -43,7 +43,7 @@ export default function MagicLinkOnboardPage() {
   const token = params.token;
 
   const [verifying, setVerifying] = useState(true);
-  const [tokenInfo, setTokenInfo] = useState<{ email: string; department_name: string; position_title: string } | null>(null);
+  const [tokenInfo, setTokenInfo] = useState<{ email: string; candidate_name?: string; department_name: string; position_title: string } | null>(null);
   const [tokenError, setTokenError] = useState<string | null>(null);
 
   const [previewUrl, setPreviewUrl] = useState<string | null>(null);
@@ -68,7 +68,7 @@ export default function MagicLinkOnboardPage() {
       })
       .then((d) => {
         setTokenInfo(d);
-        setForm((prev) => ({ ...prev, email: d.email || "" }));
+        setForm((prev) => ({ ...prev, email: d.email || "", full_name: d.candidate_name || prev.full_name }));
       })
       .catch((e) => setTokenError(e.message))
       .finally(() => setVerifying(false));

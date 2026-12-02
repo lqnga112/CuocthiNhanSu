@@ -1,4 +1,5 @@
 from datetime import date, datetime, timedelta, timezone
+from decimal import Decimal
 import hashlib
 import json
 from typing import Any
@@ -7,6 +8,7 @@ from pydantic import BaseModel
 from app.db import get_conn, write_audit_log
 from app.legal.engine import audit_contract_rules, compute_contract_diff, get_citation_by_id
 from app.security import get_current_user, get_system_date, require_roles, verify_password
+from app.salary_policy import current_salary, require_recorded_salary
 from app.services.ocr_service import explain_legal_and_diff
 
 router = APIRouter(prefix="/api", tags=["contracts-employees"])
@@ -120,6 +122,14 @@ def get_employee_detail(employee_id: str, user: dict[str, Any] = Depends(get_cur
             (employee_id,),
         )
         contracts = cur.fetchall()
+        try:
+            approved_salary = current_salary(cur, employee_id)
+        except HTTPException as exc:
+            if exc.status_code != 409:
+                raise
+            approved_salary = None
+        active_contract = next((c for c in contracts if c["status"] == "active"), None)
+        approved_base_salary_reference = active_contract["base_salary_reference"] or active_contract["salary"] if active_contract else approved_salary
 
         cur.execute(
             "SELECT * FROM employment_periods WHERE employee_id = %s ORDER BY period_number DESC",
@@ -166,6 +176,8 @@ def get_employee_detail(employee_id: str, user: dict[str, Any] = Depends(get_cur
         conn.commit()
         return {
             "employee": emp,
+            "approved_salary": approved_salary if user["role"] in ("hr_admin", "director") or user.get("employee_id") == employee_id else None,
+            "approved_base_salary_reference": approved_base_salary_reference if user["role"] in ("hr_admin", "director") or user.get("employee_id") == employee_id else None,
             "contracts": _clean_rows(contracts),
             "periods": periods,
             "checklist": checklist,
@@ -325,6 +337,15 @@ def create_contract_request(body: ContractCreateRequest, user: dict[str, Any] = 
         raise HTTPException(status_code=400, detail={"message": "Hợp đồng vi phạm quy tắc BLLĐ 2019", "violations": audit_bundle["audit"]["violations"]})
 
     with get_conn() as conn, conn.cursor() as cur:
+        require_recorded_salary(cur, body.employee_id, body.salary)
+        cur.execute(
+            "SELECT base_salary_reference FROM contracts WHERE employee_id = %s AND superseded_at IS NULL AND status = 'active' ORDER BY valid_from DESC LIMIT 1",
+            (body.employee_id,),
+        )
+        prior_contract = cur.fetchone()
+        approved_reference = Decimal(str((prior_contract or {}).get("base_salary_reference") or body.salary))
+        if body.base_salary_reference is not None and Decimal(str(body.base_salary_reference)) != approved_reference:
+            raise HTTPException(status_code=403, detail="HR không được thay đổi mức lương tham chiếu đã ghi nhận.")
         cur.execute("SELECT id FROM employment_periods WHERE employee_id = %s AND status = 'active' ORDER BY period_number DESC LIMIT 1", (body.employee_id,))
         period = cur.fetchone()
         if not period:
@@ -667,6 +688,11 @@ def revise_contract_after_feedback(
             raise HTTPException(status_code=404, detail="Không tìm thấy hợp đồng.")
         if c["status"] not in ("feedback_requested", "pending_review"):
             raise HTTPException(status_code=400, detail="Chỉ được chỉnh sửa hợp đồng đang chờ phản hồi hoặc đang trong vòng xác nhận.")
+        if Decimal(str(body.salary)) != Decimal(str(c["salary"])) or (
+            body.base_salary_reference is not None
+            and Decimal(str(body.base_salary_reference)) != Decimal(str(c["base_salary_reference"] or c["salary"]))
+        ):
+            raise HTTPException(status_code=403, detail="HR chỉ được sửa thông tin hợp đồng, không được thay đổi mức lương.")
 
         audit_req = ContractCreateRequest(
             employee_id=str(c["employee_id"]),
@@ -1072,6 +1098,8 @@ def evaluate_probation_end(
             raise HTTPException(status_code=400, detail="Không tìm thấy đợt làm việc hiện tại.")
 
         if body.result == "pass":
+            if user["role"] == "hr_admin":
+                require_recorded_salary(cur, body.employee_id, body.official_salary)
             if body.official_salary <= 0:
                 raise HTTPException(status_code=400, detail="Mức lương chính thức phải lớn hơn 0 VNĐ.")
             if body.effective_date < period["hire_date"]:

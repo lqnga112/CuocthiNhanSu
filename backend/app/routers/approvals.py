@@ -150,7 +150,9 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
 
         if req["required_approver_role"] == "director" and user["role"] != "director":
             raise HTTPException(status_code=403, detail="Yêu cầu này cần Ban Giám đốc phê duyệt.")
-        if req["required_approver_role"] == "hr_admin" and user["role"] != "hr_admin":
+        if req["request_type"] == "salary_proposal" and user["role"] != "director":
+            raise HTTPException(status_code=403, detail="Chỉ Ban Giám đốc được quyết định đề xuất lương; HR chỉ được xem.")
+        if req["required_approver_role"] == "hr_admin" and user["role"] != "hr_admin" and req["request_type"] != "salary_proposal":
             raise HTTPException(status_code=403, detail="Yêu cầu này đã được Ban Giám đốc duyệt và đang chờ Phòng Nhân sự (HR) xác nhận đồng ý.")
         if req["required_approver_role"] == "dept_manager" and user["role"] not in ("dept_manager", "director"):
             raise HTTPException(status_code=403, detail="Yêu cầu này cần Trưởng phòng hoặc Ban Giám đốc phê duyệt.")
@@ -186,55 +188,12 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
             conn.commit()
             return {"status": "rejected"}
 
-        # APPROVED: Kiểm tra bước trung gian của luồng Đề xuất lương 3 cấp (Trưởng phòng -> Giám đốc -> HR)
+        # Đề xuất lương hoàn tất khi Giám đốc duyệt; HR chỉ xem quyết định.
         payload = req["payload_json"]
         emp_id = str(req["target_employee_id"])
         rtype = req["request_type"]
         emp_label = f"{req['employee_code']} — {req['employee_name']}"
         rtype_label = REQUEST_TYPE_VI.get(rtype, "Quyết định nhân sự")
-
-        if rtype == "salary_proposal" and req.get("workflow_stage") == "director_approval" and user["role"] == "director":
-            cur.execute(
-                """
-                UPDATE approval_requests
-                SET director_approved_by = %s,
-                    director_approved_at = NOW(),
-                    required_approver_role = 'hr_admin',
-                    workflow_stage = 'hr_confirm',
-                    status = 'pending'
-                WHERE id = %s
-                """,
-                (user["sub"], request_id),
-            )
-            sal_str = f"{int(payload.get('salary') or 0):,} VNĐ".replace(",", ".")
-            cur.execute("SELECT id FROM users WHERE role = 'hr_admin' AND COALESCE(is_active, TRUE) = TRUE")
-            for hr_u in cur.fetchall():
-                cur.execute(
-                    "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
-                    (
-                        hr_u["id"],
-                        f"Giám đốc đã duyệt đề xuất lương ({req['employee_code']}) — Chờ HR đồng ý",
-                        f"Ban Giám đốc ({user['full_name']}) đã duyệt đề xuất điều chỉnh lương {sal_str} cho {emp_label}. Đề xuất đã thả xuống Phòng Nhân sự (HR) xác nhận đồng ý & ban hành Phụ lục.",
-                    ),
-                )
-            cur.execute(
-                "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
-                (
-                    req["created_by"],
-                    f"Giám đốc đã duyệt đề xuất lương ({req['employee_code']})",
-                    f"Ban Giám đốc đã duyệt đề xuất lương cho {emp_label} và chuyển xuống Phòng Nhân sự (HR) xác nhận bước cuối.",
-                ),
-            )
-            write_audit_log(
-                cur, user["sub"], user["role"], "DIRECTOR_APPROVE_SALARY_PROPOSAL", "approval_request", request_id,
-                {"employee_code": req["employee_code"], "salary": payload.get("salary"), "note": "Giám đốc duyệt -> chuyển xuống HR xác nhận"},
-            )
-            conn.commit()
-            return {
-                "status": "forwarded_to_hr",
-                "next_approver_role": "hr_admin",
-                "message": "Ban Giám đốc đã phê duyệt! Yêu cầu đã được thả xuống Phòng Nhân sự (HR) xác nhận đồng ý.",
-            }
 
         # Thực thi cuối cùng trong 1 Postgres Transaction
         if rtype in ("contract_new", "contract_renew"):
@@ -337,7 +296,7 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
                     inh_vto = vf + timedelta(days=364)
                 inh_exc = bool(prev_active_contract["is_foreign_or_elderly_exception"]) if prev_active_contract else False
                 addendum_code = _next_contract_code(cur, "PL")
-                prefix_note = "Phụ lục điều chỉnh lương (TP đề xuất → GĐ duyệt → HR ban hành)" if rtype == "salary_proposal" else f"Phụ lục điều chỉnh của {orig_code}"
+                prefix_note = "Phụ lục điều chỉnh lương (TP đề xuất → GĐ duyệt)" if rtype == "salary_proposal" else f"Phụ lục điều chỉnh của {orig_code}"
                 cur.execute(
                     """
                     INSERT INTO contracts (
@@ -422,21 +381,7 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
             )
             cur.execute("UPDATE users SET is_active = TRUE WHERE employee_id = %s", (emp_id,))
 
-        if rtype == "salary_proposal" and user["role"] == "hr_admin":
-            cur.execute(
-                """
-                UPDATE approval_requests
-                SET status = 'approved',
-                    workflow_stage = 'completed',
-                    hr_confirmed_by = %s,
-                    hr_confirmed_at = NOW(),
-                    approved_by = %s,
-                    decided_at = NOW()
-                WHERE id = %s
-                """,
-                (user["sub"], user["sub"], request_id),
-            )
-        elif rtype in ("contract_new", "contract_renew") and user["role"] == "director":
+        if rtype in ("contract_new", "contract_renew", "salary_proposal") and user["role"] == "director":
             cur.execute(
                 """
                 UPDATE approval_requests
@@ -464,6 +409,17 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
                 f"Đề xuất {rtype_label.lower()} cho {emp_label} đã được {user['full_name']} phê duyệt và cập nhật đồng bộ hồ sơ.",
             ),
         )
+        if rtype == "salary_proposal":
+            cur.execute("SELECT id FROM users WHERE role = 'hr_admin' AND COALESCE(is_active, TRUE) = TRUE")
+            for hr_user in cur.fetchall():
+                cur.execute(
+                    "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                    (
+                        hr_user["id"],
+                        f"Đã duyệt đề xuất lương ({req['employee_code']})",
+                        f"Giám đốc đã duyệt mức lương cho {emp_label}. HR có thể xem quyết định và phụ lục, không cần xác nhận thêm.",
+                    ),
+                )
         cur.execute("SELECT id FROM users WHERE employee_id = %s", (emp_id,))
         emp_user = cur.fetchone()
         if emp_user:
@@ -472,7 +428,7 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
                 emp_noti_msg = f"Ban Giám đốc ({user['full_name']}) đã phê duyệt hợp đồng {payload.get('contract_code', '')}. Vui lòng mở Hồ sơ 360° để xem bản chuẩn A4 và ký điện tử (hoặc từ chối ký có lý do)."
             elif rtype == "salary_proposal":
                 emp_noti_title = "Phụ lục điều chỉnh lương mới đã ban hành"
-                emp_noti_msg = "Đề xuất điều chỉnh lương của bạn đã qua đủ 3 cấp (Trưởng phòng → Giám đốc → HR). Vui lòng mở Hồ sơ 360° để xem và ký điện tử Phụ lục mới."
+                emp_noti_msg = "Đề xuất điều chỉnh lương của Trưởng phòng đã được Giám đốc phê duyệt. Vui lòng mở Hồ sơ 360° để xem và ký điện tử Phụ lục mới."
             else:
                 emp_noti_title = f"Thông báo nhân sự: {rtype_label}"
                 emp_noti_msg = "Hồ sơ công tác / hợp đồng của bạn vừa được cập nhật theo quyết định phê duyệt mới nhất."
@@ -481,7 +437,7 @@ def decide_approval(request_id: str, body: DecideRequest, user: dict[str, Any] =
                 (emp_user["id"], emp_noti_title, emp_noti_msg),
             )
 
-        audit_action = "HR_CONFIRM_SALARY_PROPOSAL" if (rtype == "salary_proposal" and user["role"] == "hr_admin") else f"APPROVE_{rtype.upper()}"
+        audit_action = "DIRECTOR_APPROVE_SALARY_PROPOSAL" if rtype == "salary_proposal" else f"APPROVE_{rtype.upper()}"
         write_audit_log(cur, user["sub"], user["role"], audit_action, "approval_request", request_id, {"employee_code": req["employee_code"]})
         conn.commit()
         return {"status": "approved"}

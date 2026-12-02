@@ -7,6 +7,7 @@ interface MoneyInputProps {
   onChange: (value: number) => void;
   placeholder?: string;
   className?: string;
+  readOnly?: boolean;
 }
 
 /** Ô nhập tiền VNĐ tự động định dạng dấu chấm hàng nghìn và hiển thị đọc bằng chữ. */
@@ -15,6 +16,7 @@ export default function MoneyInput({
   onChange,
   placeholder = "0",
   className = "w-full border border-slate-300 rounded-lg px-3 py-2",
+  readOnly = false,
 }: MoneyInputProps) {
   const safeNum = Number.isFinite(value) && value >= 0 ? Math.floor(value) : 0;
   const formatted = safeNum > 0 ? safeNum.toLocaleString("vi-VN") : "";
@@ -34,6 +36,7 @@ export default function MoneyInput({
           value={formatted}
           placeholder={placeholder}
           onChange={(e) => handleChange(e.target.value)}
+          readOnly={readOnly}
           className={`${className} pr-12 tabular-nums font-semibold text-slate-900`}
         />
         <span className="pointer-events-none absolute right-3 top-1/2 -translate-y-1/2 text-[11px] font-bold text-slate-400">

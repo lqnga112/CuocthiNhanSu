@@ -1,5 +1,7 @@
 import hashlib
 import json
+import math
+import re
 import secrets
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
@@ -55,11 +57,18 @@ def _next_contract_code(cur, prefix: str) -> str:
         seq += 1
 
 
-class MagicLinkCreateRequest(BaseModel):
+class CandidateOfferRequest(BaseModel):
+    full_name: str
     email: str
-    target_department_id: str
-    target_position_id: str
+    department_id: str
+    position_id: str
     proposed_salary: float
+    reason: str
+
+
+class CandidateOfferDecision(BaseModel):
+    decision: str  # approved | returned | rejected
+    feedback_note: str | None = None
 
 
 class HRDocumentItem(BaseModel):
@@ -95,43 +104,182 @@ class RejectSubmissionRequest(BaseModel):
     reissue_magic_link: bool = True
 
 
-@router.post("/onboarding/magic-link")
-def create_magic_link(body: MagicLinkCreateRequest, user: dict[str, Any] = Depends(require_roles("hr_admin", "director"))):
+def _validate_offer(cur, body: CandidateOfferRequest, manager: dict[str, Any], existing_id: str | None = None):
+    name = body.full_name.strip()
+    email = body.email.strip().lower()
+    reason = body.reason.strip()
+    if not name or not reason or not re.fullmatch(r"[^@\s]+@[^@\s]+\.[^@\s]+", email):
+        raise HTTPException(status_code=400, detail="Cần họ tên, email hợp lệ và lý do đề xuất.")
+    if not math.isfinite(body.proposed_salary) or body.proposed_salary <= 0:
+        raise HTTPException(status_code=400, detail="Mức lương đề xuất phải lớn hơn 0 VNĐ.")
+    if str(body.department_id) != str(manager.get("department_id")):
+        raise HTTPException(status_code=403, detail="Trưởng phòng chỉ được đề xuất ứng viên cho phòng ban mình.")
+    cur.execute("SELECT department_id FROM positions WHERE id = %s", (body.position_id,))
+    position = cur.fetchone()
+    if not position or (position["department_id"] and str(position["department_id"]) != str(body.department_id)):
+        raise HTTPException(status_code=400, detail="Vị trí không thuộc phòng ban đã chọn.")
+    cur.execute("SELECT 1 FROM employees WHERE lower(email) = %s", (email,))
+    if cur.fetchone():
+        raise HTTPException(status_code=409, detail="Email đã thuộc một nhân viên trong hệ thống.")
+    cur.execute(
+        "SELECT id FROM candidate_offers WHERE lower(email) = %s AND status IN ('pending','returned','approved') AND (%s::uuid IS NULL OR id <> %s::uuid)",
+        (email, existing_id, existing_id),
+    )
+    if cur.fetchone():
+        raise HTTPException(status_code=409, detail="Ứng viên này đã có đề xuất đang xử lý.")
+    return name, email, reason
+
+
+def _issue_offer_link(cur, offer: dict[str, Any], actor_id: str):
+    cur.execute("UPDATE onboarding_tokens SET used_at=NOW() WHERE offer_id=%s AND used_at IS NULL", (offer["id"],))
     raw_token = secrets.token_urlsafe(32)
     token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
     expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
+    cur.execute(
+        """
+        INSERT INTO onboarding_tokens (token_hash, email, target_department_id, target_position_id,
+                                       proposed_salary, expires_at, created_by, offer_id)
+        VALUES (%s,%s,%s,%s,%s,%s,%s,%s) RETURNING id
+        """,
+        (token_hash, offer["email"], offer["department_id"], offer["position_id"],
+         offer["proposed_salary"], expires_at, actor_id, offer["id"]),
+    )
+    token_id = str(cur.fetchone()["id"])
+    return token_id, f"{settings.frontend_url.rstrip('/')}/onboard/{raw_token}", expires_at
 
+
+@router.post("/onboarding/magic-link")
+def create_magic_link_disabled(user: dict[str, Any] = Depends(require_roles("director"))):
+    raise HTTPException(status_code=410, detail="Liên kết chỉ được phát hành sau khi Giám đốc duyệt đề xuất ứng viên.")
+
+
+@router.post("/onboarding/offers")
+def create_candidate_offer(body: CandidateOfferRequest, user: dict[str, Any] = Depends(require_roles("dept_manager"))):
     with get_conn() as conn, conn.cursor() as cur:
-        cur.execute("SELECT name FROM departments WHERE id = %s", (body.target_department_id,))
-        dept = cur.fetchone()
-        cur.execute("SELECT title FROM positions WHERE id = %s", (body.target_position_id,))
-        pos = cur.fetchone()
-
+        name, email, reason = _validate_offer(cur, body, user)
         cur.execute(
             """
-            INSERT INTO onboarding_tokens (token_hash, email, target_department_id, target_position_id, proposed_salary, expires_at, created_by)
-            VALUES (%s, %s, %s, %s, %s, %s, %s)
-            RETURNING id
+            INSERT INTO candidate_offers (full_name,email,department_id,position_id,proposed_salary,reason,created_by)
+            VALUES (%s,%s,%s,%s,%s,%s,%s) RETURNING id
             """,
-            (token_hash, body.email.strip().lower(), body.target_department_id, body.target_position_id, body.proposed_salary, expires_at, user["sub"]),
+            (name, email, body.department_id, body.position_id, body.proposed_salary, reason, user["sub"]),
         )
-        tok = cur.fetchone()
-        magic_link = f"{settings.frontend_url.rstrip('/')}/onboard/{raw_token}"
-        write_audit_log(cur, user["sub"], user["role"], "CREATE_MAGIC_LINK", "onboarding_token", str(tok["id"]), {"email": body.email})
+        offer_id = str(cur.fetchone()["id"])
+        cur.execute("SELECT id FROM users WHERE role = 'director' AND COALESCE(is_active, TRUE) = TRUE")
+        for director in cur.fetchall():
+            cur.execute(
+                "INSERT INTO notifications (user_id,title,message) VALUES (%s,%s,%s)",
+                (director["id"], "Đề xuất ứng viên chờ duyệt", f"Trưởng phòng {user['full_name']} đề xuất tiếp nhận {name} ({email})."),
+            )
+        write_audit_log(cur, user["sub"], user["role"], "CREATE_CANDIDATE_OFFER", "candidate_offer", offer_id,
+                        {"email": email, "salary": body.proposed_salary})
+        conn.commit()
+    return {"id": offer_id, "status": "pending"}
+
+
+@router.get("/onboarding/offers")
+def list_candidate_offers(user: dict[str, Any] = Depends(require_roles("dept_manager", "director"))):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT o.*, d.name AS department_name, p.title AS position_title,
+                   m.full_name AS manager_name, a.full_name AS director_name,
+                   EXISTS (SELECT 1 FROM onboarding_submissions s JOIN onboarding_tokens t ON t.id=s.token_id
+                           WHERE t.offer_id=o.id AND s.status <> 'rejected') AS has_submission
+            FROM candidate_offers o
+            JOIN departments d ON d.id=o.department_id
+            JOIN positions p ON p.id=o.position_id
+            JOIN users m ON m.id=o.created_by
+            LEFT JOIN users a ON a.id=o.decided_by
+            WHERE (%s = 'director' OR o.department_id = %s)
+            ORDER BY CASE WHEN o.status='pending' THEN 0 ELSE 1 END, o.updated_at DESC
+            """,
+            (user["role"], user.get("department_id")),
+        )
+        return cur.fetchall()
+
+
+@router.put("/onboarding/offers/{offer_id}")
+def revise_candidate_offer(offer_id: str, body: CandidateOfferRequest, user: dict[str, Any] = Depends(require_roles("dept_manager"))):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM candidate_offers WHERE id = %s FOR UPDATE", (offer_id,))
+        offer = cur.fetchone()
+        if not offer:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đề xuất ứng viên.")
+        if offer["status"] != "returned" or str(offer["created_by"]) != user["sub"]:
+            raise HTTPException(status_code=403, detail="Chỉ Trưởng phòng đã lập đề xuất được sửa hồ sơ bị trả lại.")
+        name, email, reason = _validate_offer(cur, body, user, offer_id)
+        cur.execute(
+            """
+            UPDATE candidate_offers SET full_name=%s,email=%s,department_id=%s,position_id=%s,
+                proposed_salary=%s,reason=%s,status='pending',feedback_note=NULL,decided_by=NULL,
+                decided_at=NULL,updated_at=NOW() WHERE id=%s
+            """,
+            (name, email, body.department_id, body.position_id, body.proposed_salary, reason, offer_id),
+        )
+        write_audit_log(cur, user["sub"], user["role"], "REVISE_CANDIDATE_OFFER", "candidate_offer", offer_id,
+                        {"email": email, "salary": body.proposed_salary})
+        conn.commit()
+    return {"id": offer_id, "status": "pending"}
+
+
+@router.post("/onboarding/offers/{offer_id}/decide")
+def decide_candidate_offer(offer_id: str, body: CandidateOfferDecision, user: dict[str, Any] = Depends(require_roles("director"))):
+    if body.decision not in ("approved", "returned", "rejected"):
+        raise HTTPException(status_code=400, detail="Quyết định không hợp lệ.")
+    if body.decision != "approved" and not (body.feedback_note or "").strip():
+        raise HTTPException(status_code=400, detail="Cần nhập lý do khi trả lại hoặc từ chối.")
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM candidate_offers WHERE id = %s FOR UPDATE", (offer_id,))
+        offer = cur.fetchone()
+        if not offer:
+            raise HTTPException(status_code=404, detail="Không tìm thấy đề xuất ứng viên.")
+        if offer["status"] != "pending":
+            raise HTTPException(status_code=409, detail="Đề xuất đã được xử lý.")
+        if str(offer["created_by"]) == user["sub"]:
+            raise HTTPException(status_code=403, detail="Người duyệt không được là người lập đề xuất.")
+        cur.execute(
+            "UPDATE candidate_offers SET status=%s,decided_by=%s,decided_at=NOW(),feedback_note=%s,updated_at=NOW() WHERE id=%s",
+            (body.decision, user["sub"], (body.feedback_note or "").strip() or None, offer_id),
+        )
+        token_id = magic_link = expires_at = None
+        if body.decision == "approved":
+            token_id, magic_link, expires_at = _issue_offer_link(cur, offer, user["sub"])
+        cur.execute(
+            "INSERT INTO notifications (user_id,title,message) VALUES (%s,%s,%s)",
+            (offer["created_by"], "Đề xuất ứng viên đã được xử lý",
+             f"Giám đốc {body.decision} đề xuất tiếp nhận {offer['full_name']}. {body.feedback_note or ''}"),
+        )
+        write_audit_log(cur, user["sub"], user["role"], "DECIDE_CANDIDATE_OFFER", "candidate_offer", offer_id,
+                        {"decision": body.decision, "salary": str(offer["proposed_salary"])})
         conn.commit()
 
-    email_status = send_magic_link_email(
-        body.email.strip().lower(),
-        magic_link,
-        department_name=dept["name"] if dept else "",
-        position_title=pos["title"] if pos else "",
-    )
-    return {
-        "token_id": str(tok["id"]),
-        "magic_link": magic_link,
-        "expires_at": expires_at.isoformat(),
-        "email_status": email_status,
-    }
+    email_status = None
+    if magic_link:
+        with get_conn() as conn, conn.cursor() as cur:
+            cur.execute("SELECT d.name AS department_name,p.title AS position_title FROM departments d,positions p WHERE d.id=%s AND p.id=%s",
+                        (offer["department_id"], offer["position_id"]))
+            labels = cur.fetchone() or {}
+        email_status = send_magic_link_email(offer["email"], magic_link, labels.get("department_name", ""), labels.get("position_title", ""))
+    return {"id": offer_id, "status": body.decision, "token_id": token_id, "magic_link": magic_link,
+            "expires_at": expires_at.isoformat() if expires_at else None, "email_status": email_status}
+
+
+@router.post("/onboarding/offers/{offer_id}/resend")
+def resend_candidate_offer_link(offer_id: str, user: dict[str, Any] = Depends(require_roles("director"))):
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute("SELECT * FROM candidate_offers WHERE id = %s FOR UPDATE", (offer_id,))
+        offer = cur.fetchone()
+        if not offer or offer["status"] != "approved":
+            raise HTTPException(status_code=409, detail="Chỉ phát hành lại liên kết cho đề xuất đã duyệt.")
+        cur.execute("SELECT 1 FROM onboarding_submissions s JOIN onboarding_tokens t ON t.id=s.token_id WHERE t.offer_id=%s AND s.status <> 'rejected'", (offer_id,))
+        if cur.fetchone():
+            raise HTTPException(status_code=409, detail="Ứng viên đã nộp hồ sơ; không cần gửi lại liên kết.")
+        token_id, magic_link, expires_at = _issue_offer_link(cur, offer, user["sub"])
+        write_audit_log(cur, user["sub"], user["role"], "RESEND_CANDIDATE_OFFER_LINK", "candidate_offer", offer_id, {})
+        conn.commit()
+    email_status = send_magic_link_email(offer["email"], magic_link)
+    return {"token_id": token_id, "magic_link": magic_link, "expires_at": expires_at.isoformat(), "email_status": email_status}
 
 
 @router.get("/onboarding/verify/{raw_token}")
@@ -142,8 +290,11 @@ def verify_magic_link(raw_token: str):
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT t.id, t.email, t.expires_at, t.used_at, d.name AS department_name, p.title AS position_title
+            SELECT t.id, t.email, t.expires_at, t.used_at, t.offer_id,
+                   o.status AS offer_status, o.full_name AS candidate_name,
+                   d.name AS department_name, p.title AS position_title
             FROM onboarding_tokens t
+            LEFT JOIN candidate_offers o ON o.id = t.offer_id
             LEFT JOIN departments d ON d.id = t.target_department_id
             LEFT JOIN positions p ON p.id = t.target_position_id
             WHERE t.token_hash = %s
@@ -155,11 +306,18 @@ def verify_magic_link(raw_token: str):
             raise HTTPException(status_code=404, detail="Liên kết tiếp nhận không tồn tại.")
         if row["used_at"] is not None:
             raise HTTPException(status_code=400, detail="Liên kết tiếp nhận này đã được sử dụng.")
+        if row["offer_id"] and row["offer_status"] != "approved":
+            raise HTTPException(status_code=403, detail="Đề xuất ứng viên chưa được Giám đốc duyệt.")
+        if row["offer_id"]:
+            cur.execute("SELECT 1 FROM onboarding_submissions s JOIN onboarding_tokens t ON t.id=s.token_id WHERE t.offer_id=%s AND s.status <> 'rejected'", (row["offer_id"],))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail="Ứng viên đã nộp hồ sơ cho đề xuất này.")
         if row["expires_at"] < now:
             raise HTTPException(status_code=400, detail="Liên kết tiếp nhận đã hết hạn 24 giờ.")
         return {
             "valid": True,
             "email": row["email"],
+            "candidate_name": row["candidate_name"],
             "department_name": row["department_name"],
             "position_title": row["position_title"],
         }
@@ -227,6 +385,14 @@ def submit_onboarding(raw_token: str, body: OnboardingSubmitRequest):
         tok = cur.fetchone()
         if not tok or tok["used_at"] is not None or tok["expires_at"] < now:
             raise HTTPException(status_code=400, detail="Liên kết tiếp nhận không hợp lệ hoặc đã hết hạn.")
+        if tok["offer_id"]:
+            cur.execute("SELECT status,email FROM candidate_offers WHERE id=%s", (tok["offer_id"],))
+            offer = cur.fetchone()
+            if not offer or offer["status"] != "approved" or offer["email"].lower() != tok["email"].lower():
+                raise HTTPException(status_code=403, detail="Đề xuất ứng viên chưa được Giám đốc duyệt.")
+            cur.execute("SELECT 1 FROM onboarding_submissions s JOIN onboarding_tokens t ON t.id=s.token_id WHERE t.offer_id=%s AND s.status <> 'rejected'", (tok["offer_id"],))
+            if cur.fetchone():
+                raise HTTPException(status_code=409, detail="Ứng viên đã nộp hồ sơ cho đề xuất này.")
         submitted_email = body.email.strip().lower()
         token_email = (tok["email"] or "").strip().lower()
         if submitted_email != token_email:
@@ -297,12 +463,15 @@ def list_submissions(user: dict[str, Any] = Depends(get_current_user)):
                    ) AS hr_documents_meta,
                    s.employee_confirmed_at, s.status, s.reviewed_by, s.reviewed_at,
                    s.reject_reason, s.created_at,
-                   t.target_department_id, t.target_position_id, t.proposed_salary,
+                   COALESCE(o.department_id,t.target_department_id) AS target_department_id,
+                   COALESCE(o.position_id,t.target_position_id) AS target_position_id,
+                   COALESCE(o.proposed_salary,t.proposed_salary) AS proposed_salary,
                    d.name AS department_name, p.title AS position_title
             FROM onboarding_submissions s
             LEFT JOIN onboarding_tokens t ON t.id = s.token_id
-            LEFT JOIN departments d ON d.id = t.target_department_id
-            LEFT JOIN positions p ON p.id = t.target_position_id
+            LEFT JOIN candidate_offers o ON o.id = t.offer_id
+            LEFT JOIN departments d ON d.id = COALESCE(o.department_id,t.target_department_id)
+            LEFT JOIN positions p ON p.id = COALESCE(o.position_id,t.target_position_id)
             ORDER BY s.created_at DESC
             """
         )
@@ -333,7 +502,7 @@ def get_submission_attachment(submission_id: str, user: dict[str, Any] = Depends
 def reject_submission(
     submission_id: str,
     body: RejectSubmissionRequest,
-    user: dict[str, Any] = Depends(require_roles("hr_admin", "director")),
+    user: dict[str, Any] = Depends(require_roles("hr_admin")),
 ):
     if not body.reject_reason.strip():
         raise HTTPException(status_code=400, detail="Vui lòng nhập lý do từ chối hồ sơ.")
@@ -343,12 +512,15 @@ def reject_submission(
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT s.*, t.target_department_id, t.target_position_id, t.proposed_salary,
+            SELECT s.*, t.offer_id, COALESCE(o.department_id,t.target_department_id) AS target_department_id,
+                   COALESCE(o.position_id,t.target_position_id) AS target_position_id,
+                   COALESCE(o.proposed_salary,t.proposed_salary) AS proposed_salary,
                    d.name AS department_name, p.title AS position_title
             FROM onboarding_submissions s
             LEFT JOIN onboarding_tokens t ON t.id = s.token_id
-            LEFT JOIN departments d ON d.id = t.target_department_id
-            LEFT JOIN positions p ON p.id = t.target_position_id
+            LEFT JOIN candidate_offers o ON o.id = t.offer_id
+            LEFT JOIN departments d ON d.id = COALESCE(o.department_id,t.target_department_id)
+            LEFT JOIN positions p ON p.id = COALESCE(o.position_id,t.target_position_id)
             WHERE s.id = %s FOR UPDATE OF s
             """,
             (submission_id,),
@@ -369,16 +541,18 @@ def reject_submission(
             (body.reject_reason.strip(), user["sub"], submission_id),
         )
 
-        if body.reissue_magic_link and sub["target_department_id"] and sub["target_position_id"]:
+        if body.reissue_magic_link and sub["target_department_id"] and sub["target_position_id"] and sub["proposed_salary"]:
+            if sub["offer_id"]:
+                cur.execute("UPDATE onboarding_tokens SET used_at=NOW() WHERE offer_id=%s AND used_at IS NULL", (sub["offer_id"],))
             raw_token = secrets.token_urlsafe(32)
             token_hash = hashlib.sha256(raw_token.encode("utf-8")).hexdigest()
             expires_at = datetime.now(timezone.utc) + timedelta(hours=24)
             cur.execute(
                 """
-                INSERT INTO onboarding_tokens (token_hash, email, target_department_id, target_position_id, proposed_salary, expires_at, created_by)
-                VALUES (%s, %s, %s, %s, %s, %s, %s)
+                INSERT INTO onboarding_tokens (token_hash, email, target_department_id, target_position_id, proposed_salary, expires_at, created_by, offer_id)
+                VALUES (%s, %s, %s, %s, %s, %s, %s, %s)
                 """,
-                (token_hash, sub["email"], sub["target_department_id"], sub["target_position_id"], sub["proposed_salary"] or 12000000, expires_at, user["sub"]),
+                (token_hash, sub["email"], sub["target_department_id"], sub["target_position_id"], sub["proposed_salary"], expires_at, user["sub"], sub["offer_id"]),
             )
             new_magic_link = f"{settings.frontend_url.rstrip('/')}/onboard/{raw_token}"
 
@@ -404,7 +578,7 @@ def reject_submission(
 
 
 @router.post("/onboarding/submissions/{submission_id}/approve")
-def approve_submission(submission_id: str, user: dict[str, Any] = Depends(require_roles("hr_admin", "director"))):
+def approve_submission(submission_id: str, user: dict[str, Any] = Depends(require_roles("hr_admin"))):
     """
     Khép kín tiếp nhận nhân sự thật:
     1. Tạo mã nhân sự GTS-xxx + Đợt làm việc 1 + Quá trình công tác ban đầu.
@@ -415,9 +589,13 @@ def approve_submission(submission_id: str, user: dict[str, Any] = Depends(requir
     with get_conn() as conn, conn.cursor() as cur:
         cur.execute(
             """
-            SELECT s.*, t.target_department_id, t.target_position_id, t.proposed_salary
+            SELECT s.*, t.offer_id, o.status AS offer_status,
+                   COALESCE(o.department_id,t.target_department_id) AS target_department_id,
+                   COALESCE(o.position_id,t.target_position_id) AS target_position_id,
+                   COALESCE(o.proposed_salary,t.proposed_salary) AS proposed_salary
             FROM onboarding_submissions s
             LEFT JOIN onboarding_tokens t ON t.id = s.token_id
+            LEFT JOIN candidate_offers o ON o.id = t.offer_id
             WHERE s.id = %s FOR UPDATE OF s
             """,
             (submission_id,),
@@ -427,6 +605,10 @@ def approve_submission(submission_id: str, user: dict[str, Any] = Depends(requir
             raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ chờ duyệt.")
         if sub["status"] != "pending":
             raise HTTPException(status_code=400, detail="Hồ sơ này đã được xử lý trước đó.")
+        if sub["offer_id"] and sub["offer_status"] != "approved":
+            raise HTTPException(status_code=403, detail="Đề xuất ứng viên chưa được Giám đốc phê duyệt.")
+        if not sub["target_department_id"] or not sub["target_position_id"] or not sub["proposed_salary"] or float(sub["proposed_salary"]) <= 0:
+            raise HTTPException(status_code=409, detail="Hồ sơ thiếu phòng ban, vị trí hoặc mức lương đã duyệt; cần tạo đề xuất ứng viên mới.")
 
         cur.execute("SELECT id FROM employees WHERE national_id = %s", (sub["national_id"],))
         if cur.fetchone():
@@ -435,12 +617,6 @@ def approve_submission(submission_id: str, user: dict[str, Any] = Depends(requir
         emp_code = _next_employee_code(cur)
         dept_id = sub["target_department_id"]
         pos_id = sub["target_position_id"]
-        if not dept_id:
-            cur.execute("SELECT id FROM departments LIMIT 1")
-            dept_id = cur.fetchone()["id"]
-        if not pos_id:
-            cur.execute("SELECT id FROM positions WHERE code = 'DEV_FE' LIMIT 1")
-            pos_id = cur.fetchone()["id"]
 
         cur.execute("SELECT required_education_level FROM positions WHERE id = %s", (pos_id,))
         pos_row = cur.fetchone()
@@ -478,7 +654,7 @@ def approve_submission(submission_id: str, user: dict[str, Any] = Depends(requir
         )
         period = cur.fetchone()
 
-        salary = float(sub["proposed_salary"] or 12000000)
+        salary = float(sub["proposed_salary"])
         cur.execute(
             """
             INSERT INTO career_movements (

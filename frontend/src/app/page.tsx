@@ -10,15 +10,15 @@ import EmployeeProfile360 from "@/components/EmployeeProfile360";
 import SystemAdminPanel from "@/components/SystemAdminPanel";
 import ThemeToggle from "@/components/ThemeToggle";
 import AnalyticsCharts from "@/components/AnalyticsCharts";
-import MoneyInput from "@/components/MoneyInput";
 import LegalWatchdogPanel from "@/components/LegalWatchdogPanel";
+import CandidateOfferPanel from "@/components/CandidateOfferPanel";
 import {
   AUDIT_ACTION_LABELS, CONTRACT_TYPE_LABELS, EDU_LEVEL_LABELS, EMP_STATUS_LABELS,
   ENTITY_TYPE_LABELS, EXTRACTION_SOURCE_LABELS, formatApprovalPayload,
   formatAuditDetails, formatVND, REQUEST_TYPE_LABELS, ROLE_LABELS, STATUS_LABELS,
 } from "@/lib/labels";
 import {
-  AlertTriangle, Bell, BookOpen, CheckCircle2, Clock, Copy, Eye, ExternalLink, FileDown, KeyRound,
+  AlertTriangle, Bell, BookOpen, CheckCircle2, Clock, Eye, FileDown, KeyRound,
   LogOut, Search, Settings, ShieldAlert, Sparkles, UserCheck, UserPlus, Users, X, XCircle,
 } from "lucide-react";
 
@@ -60,9 +60,10 @@ export default function TalentFlowHome() {
   const [alerts, setAlerts] = useState<{ system_date: string; horizon_days?: number; expiring_soon: any[]; probation_due: any[]; dieu_20_grace: any[] } | null>(null);
 
   // Onboarding
-  const [mlForm, setMlForm] = useState({ email: "", target_department_id: "", target_position_id: "", proposed_salary: 15000000 });
-  const [createdLink, setCreatedLink] = useState<{ magic_link: string; email_status: { sent: boolean; note: string } } | null>(null);
   const [submissions, setSubmissions] = useState<any[]>([]);
+  const [onboardDepartmentId, setOnboardDepartmentId] = useState("");
+  const [onboardSubmissionId, setOnboardSubmissionId] = useState("");
+  const [onboardStatusFilter, setOnboardStatusFilter] = useState<"pending" | "all">("pending");
   const [approvedOnboardResult, setApprovedOnboardResult] = useState<any | null>(null);
   const [viewingAttachment, setViewingAttachment] = useState<{
     submission: any;
@@ -119,17 +120,6 @@ export default function TalentFlowHome() {
     try {
       const m = await apiFetch<MetaData>("/api/meta");
       setMeta(m);
-      if (m.departments.length) {
-        setMlForm((f) => {
-          const deptId = f.target_department_id || m.departments[0].id;
-          const deptPositions = m.positions.filter((p) => !p.department_id || p.department_id === deptId);
-          return {
-            ...f,
-            target_department_id: deptId,
-            target_position_id: f.target_position_id || deptPositions[0]?.id || m.positions[0]?.id || "",
-          };
-        });
-      }
       const [emps, al, subs, apps, logs, notifs, rb, lb] = await Promise.all([
         apiFetch<EmployeeRow[]>("/api/employees"),
         apiFetch<any>(`/api/alerts?horizon_days=${horizonDays}`),
@@ -258,6 +248,9 @@ export default function TalentFlowHome() {
 
   const pendingApprovalsCount = approvals.filter((a) => a.status === "pending" || a.status === "feedback_requested").length;
   const pendingSubmissionsCount = submissions.filter((s) => s.status === "pending").length;
+  const firstOnboardSubmission = submissions.find((s) => s.status === "pending") || (onboardStatusFilter === "all" ? submissions[0] : null);
+  const selectedOnboardDepartment = onboardDepartmentId || (firstOnboardSubmission ? firstOnboardSubmission.target_department_id || "unassigned" : "");
+  const selectedOnboardSubmission = onboardSubmissionId || (!onboardDepartmentId ? firstOnboardSubmission?.id || "" : "");
   const activeCount = employees.filter((e) => e.current_status === "active").length;
   const probationCount = employees.filter((e) => e.current_status === "probation").length;
 
@@ -836,13 +829,8 @@ export default function TalentFlowHome() {
                       });
                       setRejectSubTargetId(null);
                       setRejectSubReason("");
-                      if (r.reissued_magic_link) {
-                        setCreatedLink({
-                          magic_link: r.reissued_magic_link,
-                          email_status: r.email_status || { sent: false, note: "Đã phát hành lại liên kết mới cho ứng viên nộp lại." },
-                        });
-                      }
-                      showToast("Đã từ chối hồ sơ và sinh liên kết mới cho ứng viên nộp lại.");
+                      setOnboardSubmissionId("");
+                      showToast(r.email_status?.note || "Đã từ chối hồ sơ và phát hành lại liên kết.");
                       await loadAll(user);
                     } catch (e: unknown) {
                       showToast(e instanceof Error ? e.message : "Lỗi từ chối hồ sơ");
@@ -1135,111 +1123,17 @@ export default function TalentFlowHome() {
           {/* TAB 2: ONBOARDING */}
           {tab === "onboarding" && (
             <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
-              {(user.role === "hr_admin" || user.role === "director") && (
-                <div className="lg:col-span-4 bg-white p-5 rounded-xl border border-slate-200/90 shadow-xs space-y-3.5 h-fit">
-                  <h2 className="font-semibold text-sm text-slate-900">Tạo liên kết tiếp nhận</h2>
-                  <p className="text-xs text-slate-500">Link bảo mật dùng 1 lần (24h) để ứng viên tự nộp hồ sơ.</p>
-                  <div className="space-y-2.5 text-xs">
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Email nhân sự mới *</label>
-                      <input placeholder="ungvien@gmail.com" value={mlForm.email} onChange={(e) => setMlForm({ ...mlForm, email: e.target.value })}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition" />
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Phòng ban dự kiến</label>
-                      <select
-                        value={mlForm.target_department_id}
-                        onChange={(e) => {
-                          const newDeptId = e.target.value;
-                          const matching = meta.positions.filter((p) => !p.department_id || p.department_id === newDeptId);
-                          setMlForm({
-                            ...mlForm,
-                            target_department_id: newDeptId,
-                            target_position_id: matching[0]?.id || meta.positions[0]?.id || "",
-                          });
-                        }}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                      >
-                        {meta.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Vị trí công tác (theo phòng ban)</label>
-                      <select
-                        value={mlForm.target_position_id}
-                        onChange={(e) => setMlForm({ ...mlForm, target_position_id: e.target.value })}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                      >
-                        {(meta.positions.some((p) => p.department_id === mlForm.target_department_id)
-                          ? meta.positions.filter((p) => !p.department_id || p.department_id === mlForm.target_department_id)
-                          : meta.positions
-                        ).map((p) => <option key={p.id} value={p.id}>{p.title}</option>)}
-                      </select>
-                    </div>
-                    <div>
-                      <label className="block font-semibold text-slate-600 mb-1">Mức lương đề xuất (VNĐ)</label>
-                      <MoneyInput
-                        value={mlForm.proposed_salary}
-                        onChange={(val) => setMlForm({ ...mlForm, proposed_salary: val })}
-                        className="w-full border border-slate-300 rounded-xl px-3 py-2 focus:outline-none focus:ring-2 focus:ring-blue-500/20 focus:border-blue-500 transition"
-                      />
-                    </div>
-                  </div>
-                  <button
-                    onClick={async () => {
-                      try {
-                        const res = await apiFetch<any>("/api/onboarding/magic-link", { method: "POST", body: JSON.stringify(mlForm) });
-                        setCreatedLink(res);
-                        showToast("Đã sinh Magic Link thành công!");
-                      } catch (e: unknown) {
-                        showToast(e instanceof Error ? e.message : "Lỗi tạo link");
-                      }
-                    }}
-                    className="w-full bg-slate-900 hover:bg-slate-800 active:scale-[0.98] text-white font-semibold py-2.5 rounded-xl text-xs cursor-pointer transition-all duration-150 shadow-xs"
-                  >
-                    Tạo link & Gửi email
-                  </button>
-
-                  {createdLink && (
-                    <div className="p-3.5 bg-blue-50 border border-blue-200 rounded-xl text-xs space-y-2.5">
-                      <p className="text-blue-900 font-medium">
-                        {String(createdLink.email_status.note || "").replace(/backend\/\.env/gi, "cấu hình máy chủ email")}
-                      </p>
-                      <input readOnly value={createdLink.magic_link} className="w-full bg-white border border-blue-200 rounded-lg px-2.5 py-1.5 text-xs font-mono" />
-                      <div className="flex gap-2">
-                        <button
-                          onClick={() => {
-                            navigator.clipboard.writeText(createdLink.magic_link);
-                            showToast("Đã Copy Magic Link!");
-                          }}
-                          className="flex-1 bg-slate-900 text-white py-1.5 rounded-lg font-semibold flex items-center justify-center gap-1 cursor-pointer"
-                        >
-                          <Copy className="w-3.5 h-3.5" /> Copy link
-                        </button>
-                        <a
-                          href={createdLink.magic_link}
-                          target="_blank"
-                          rel="noreferrer"
-                          className="flex-1 bg-blue-600 text-white py-1.5 rounded-lg font-semibold flex items-center justify-center gap-1"
-                        >
-                          <ExternalLink className="w-3.5 h-3.5" /> Mở thử
-                        </a>
-                      </div>
-                    </div>
-                  )}
+              {user.role === "hr_admin" && (
+                <div className="lg:col-span-12 rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-900">
+                  Chọn phòng ban và ứng viên đã nộp hồ sơ để tiếp nhận. Mức lương lấy từ đề xuất Trưởng phòng đã được Giám đốc duyệt.
                 </div>
               )}
-
-              <div className={`${user.role === "hr_admin" || user.role === "director" ? "lg:col-span-8" : "lg:col-span-12"} space-y-4`}>
-                {user.role !== "hr_admin" && user.role !== "director" && (
-                  <div className="p-4 rounded-xl bg-amber-50/80 border border-amber-200/80 text-xs text-amber-800 flex items-center gap-2.5">
-                    <AlertTriangle className="w-4 h-4 text-amber-600 shrink-0" />
-                    <span>
-                      Chức năng <b>Khởi tạo Liên kết Tiếp nhận (Magic Link)</b> và <b>Duyệt hồ sơ</b> chỉ hiển thị với tài khoản{" "}
-                      <b>Chuyên viên HR</b> hoặc <b>Ban Giám đốc</b>. Bạn có thể đăng xuất và đăng ký/đăng nhập với vai trò Chuyên viên HR để sử dụng.
-                    </span>
-                  </div>
-                )}
+              {(user.role === "dept_manager" || user.role === "director") && (
+                <div className="lg:col-span-12">
+                  <CandidateOfferPanel user={user} meta={meta} showToast={showToast} onChanged={() => loadAll(user)} />
+                </div>
+              )}
+              {user.role === "hr_admin" && <div className="lg:col-span-12 space-y-4">
                 {approvedOnboardResult && (
                   <div className="p-4 rounded-2xl bg-emerald-50 border border-emerald-300 text-xs space-y-1.5 shadow-sm">
                     <div className="font-bold text-emerald-900 text-sm flex items-center justify-between">
@@ -1271,11 +1165,34 @@ export default function TalentFlowHome() {
                 <div className="px-5 py-4 bg-slate-50/80 border-b border-slate-200/80 flex justify-between items-center">
                   <div>
                     <h2 className="font-semibold text-sm text-slate-900">Hồ sơ chờ tiếp nhận</h2>
-                    <p className="text-xs text-slate-500 mt-0.5">Ứng viên nộp hồ sơ → HR duyệt để tự sinh HĐ thử việc & tài khoản.</p>
+                    <p className="text-xs text-slate-500 mt-0.5">Chọn phòng ban và tên ứng viên để xem, tiếp nhận hoặc yêu cầu bổ sung.</p>
                   </div>
                 </div>
+                <div className="p-4 grid grid-cols-1 sm:grid-cols-3 gap-3 text-xs border-b border-slate-100">
+                  <label>Phòng ban
+                    <select value={selectedOnboardDepartment} onChange={(e) => { setOnboardDepartmentId(e.target.value); setOnboardSubmissionId(""); }} className="mt-1 block w-full border rounded-lg px-3 py-2 bg-white">
+                      <option value="">Chọn phòng ban</option>
+                      {meta.departments.map((d) => <option key={d.id} value={d.id}>{d.name}</option>)}
+                      {submissions.some((s) => (onboardStatusFilter === "all" || s.status === "pending") && !s.target_department_id) && <option value="unassigned">Chưa xác định phòng ban</option>}
+                    </select>
+                  </label>
+                  <label>Trạng thái
+                    <select value={onboardStatusFilter} onChange={(e) => { setOnboardStatusFilter(e.target.value as "pending" | "all"); setOnboardSubmissionId(""); }} className="mt-1 block w-full border rounded-lg px-3 py-2 bg-white">
+                      <option value="pending">Đang chờ</option><option value="all">Tất cả hồ sơ</option>
+                    </select>
+                  </label>
+                  <label>Tên ứng viên
+                    <select value={selectedOnboardSubmission} disabled={!selectedOnboardDepartment} onChange={(e) => setOnboardSubmissionId(e.target.value)} className="mt-1 block w-full border rounded-lg px-3 py-2 bg-white disabled:opacity-50">
+                      <option value="">Chọn ứng viên</option>
+                      {submissions.filter((s) => (onboardStatusFilter === "all" || s.status === "pending") && (selectedOnboardDepartment === "unassigned" ? !s.target_department_id : s.target_department_id === selectedOnboardDepartment)).map((s) => (
+                        <option key={s.id} value={s.id}>{s.full_name} — {s.email}</option>
+                      ))}
+                    </select>
+                  </label>
+                </div>
                 <div className="divide-y divide-slate-100">
-                  {submissions.map((s) => (
+                  {!selectedOnboardSubmission && <div className="p-5 text-xs text-slate-500">Chưa có hồ sơ phù hợp hoặc hãy chọn ứng viên để mở hồ sơ.</div>}
+                  {submissions.filter((s) => s.id === selectedOnboardSubmission).map((s) => (
                     <div key={s.id} className="p-4 flex flex-wrap items-center justify-between gap-4 hover:bg-slate-50/70 transition-colors">
                       <div className="space-y-1">
                         <div className="flex items-center gap-2 flex-wrap">
@@ -1352,13 +1269,14 @@ export default function TalentFlowHome() {
                           </button>
                         )}
 
-                        {s.status === "pending" && (user.role === "hr_admin" || user.role === "director") ? (
+                        {s.status === "pending" && s.target_department_id && s.target_position_id && Number(s.proposed_salary) > 0 ? (
                           <>
                             <button
                               onClick={async () => {
                                 try {
                                   const r = await apiFetch<any>(`/api/onboarding/submissions/${s.id}/approve`, { method: "POST" });
                                   setApprovedOnboardResult(r);
+                                  setOnboardSubmissionId("");
                                   showToast(`Đã tiếp nhận ${r.employee_code} & tự phát hành ${r.contract_code}!`);
                                   await loadAll(user);
                                 } catch (e: unknown) {
@@ -1376,6 +1294,11 @@ export default function TalentFlowHome() {
                               Từ chối
                             </button>
                           </>
+                        ) : s.status === "pending" ? (
+                          <div className="text-xs text-amber-800 space-y-1">
+                            <div>Hồ sơ cũ thiếu đề xuất đã duyệt; cần Trưởng phòng lập đề xuất mới.</div>
+                            <button onClick={() => setRejectSubTargetId(s.id)} className="underline font-semibold">Đóng hồ sơ cũ</button>
+                          </div>
                         ) : (
                           <span className={`text-xs px-2.5 py-1 rounded-full font-bold ${
                             s.status === "approved"
@@ -1392,7 +1315,7 @@ export default function TalentFlowHome() {
                   ))}
                 </div>
                 </div>
-              </div>
+              </div>}
             </div>
           )}
 
@@ -1536,14 +1459,15 @@ export default function TalentFlowHome() {
                     const canConfirmAsMgr = isEmpMgrStage && a.status === "pending" && user.role === "dept_manager" && !isTargetSelf && !a.manager_confirmed_at;
                     const roleMismatch =
                       (a.required_approver_role === "director" && user.role !== "director") ||
-                      (a.required_approver_role === "hr_admin" && user.role !== "hr_admin") ||
+                      (a.required_approver_role === "hr_admin" && a.request_type !== "salary_proposal" && user.role !== "hr_admin") ||
                       (a.required_approver_role === "dept_manager" && user.role !== "dept_manager" && user.role !== "director");
                     const canApprove =
                       !isEmpMgrStage &&
                       (user.role === "dept_manager" || user.role === "director" || user.role === "hr_admin") &&
                       !isSelfCreated &&
                       !isTargetSelf &&
-                      !roleMismatch;
+                      !roleMismatch &&
+                      (a.request_type !== "salary_proposal" || user.role === "director");
                     const formattedFields = formatApprovalPayload(a.payload_json, meta.departments, meta.positions);
 
                     return (
@@ -1555,7 +1479,7 @@ export default function TalentFlowHome() {
                             </span>
                             <span className="font-bold text-slate-900">{a.employee_code} — {a.employee_name}</span>
                             <span className="text-xs px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 font-semibold">
-                              Cấp hiện tại: {ROLE_LABELS[a.required_approver_role] || a.required_approver_role}
+                              Cấp hiện tại: {a.request_type === "salary_proposal" ? "Ban Giám đốc" : (ROLE_LABELS[a.required_approver_role] || a.required_approver_role)}
                             </span>
                             <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
                               a.status === "approved"
@@ -1570,7 +1494,7 @@ export default function TalentFlowHome() {
                             </span>
                           </div>
 
-                          {/* Stepper trực quan cho luồng Đề xuất lương 3 cấp (TP -> Giám đốc -> HR) */}
+                          {/* Trưởng phòng đề xuất, Giám đốc chốt; HR xem kết quả. */}
                           {a.request_type === "salary_proposal" && (
                             <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
                               <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
@@ -1589,19 +1513,7 @@ export default function TalentFlowHome() {
                                   : "⏳ 2. Chờ Ban Giám đốc duyệt"}
                               </span>
                               <span className="text-slate-400">→</span>
-                              <span className={`px-2 py-0.5 rounded-full font-semibold ${
-                                a.hr_confirmed_at
-                                  ? "bg-emerald-100 text-emerald-800"
-                                  : a.workflow_stage === "hr_confirm" && a.status === "pending"
-                                  ? "bg-blue-100 text-blue-900"
-                                  : "bg-slate-100 text-slate-500"
-                              }`}>
-                                {a.hr_confirmed_at
-                                  ? `✓ 3. HR đã đồng ý (${a.hr_confirmed_by_name || "HR"})`
-                                  : a.workflow_stage === "hr_confirm"
-                                  ? "⏳ 3. Chờ HR xác nhận & ban hành"
-                                  : "3. Thả xuống HR đồng ý"}
-                              </span>
+                              <span className="px-2 py-0.5 rounded-full bg-blue-50 text-blue-800 font-semibold">HR xem mức lương đã duyệt</span>
                             </div>
                           )}
 
@@ -1739,7 +1651,7 @@ export default function TalentFlowHome() {
                           )}
                         </div>
 
-                        {a.status === "pending" && !isEmpMgrStage && (user.role === "dept_manager" || user.role === "director" || user.role === "hr_admin") && (
+                        {a.status === "pending" && !isEmpMgrStage && (user.role === "dept_manager" || user.role === "director" || user.role === "hr_admin") && !(a.request_type === "salary_proposal" && user.role !== "director") && (
                           <div className="flex flex-col items-end gap-2">
                             <div className="flex gap-2">
                               <button

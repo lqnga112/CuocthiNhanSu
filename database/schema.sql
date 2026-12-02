@@ -92,7 +92,27 @@ CREATE TABLE employment_periods (
     UNIQUE (employee_id, period_number)
 );
 
--- 7. Magic Link Tokens (SHA-256 hash, dùng 1 lần, hạn theo đồng hồ thật)
+-- 7. Đề xuất ứng viên: Trưởng phòng lập, Giám đốc duyệt trước khi gửi liên kết
+CREATE TABLE candidate_offers (
+    id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
+    full_name VARCHAR(150) NOT NULL,
+    email VARCHAR(150) NOT NULL,
+    department_id UUID NOT NULL REFERENCES departments(id),
+    position_id UUID NOT NULL REFERENCES positions(id),
+    proposed_salary NUMERIC(15, 2) NOT NULL CHECK (proposed_salary > 0),
+    reason TEXT NOT NULL,
+    status VARCHAR(20) NOT NULL DEFAULT 'pending' CHECK (status IN ('pending', 'returned', 'approved', 'rejected')),
+    created_by UUID NOT NULL REFERENCES users(id),
+    decided_by UUID REFERENCES users(id),
+    decided_at TIMESTAMPTZ,
+    feedback_note TEXT,
+    created_at TIMESTAMPTZ NOT NULL DEFAULT NOW(),
+    updated_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
+);
+CREATE UNIQUE INDEX uq_candidate_offers_open_email ON candidate_offers (lower(email))
+WHERE status IN ('pending', 'returned', 'approved');
+
+-- 8. Magic Link Tokens (SHA-256 hash, dùng 1 lần, hạn theo đồng hồ thật)
 CREATE TABLE onboarding_tokens (
     id UUID PRIMARY KEY DEFAULT gen_random_uuid(),
     token_hash VARCHAR(128) UNIQUE NOT NULL,
@@ -103,8 +123,10 @@ CREATE TABLE onboarding_tokens (
     expires_at TIMESTAMPTZ NOT NULL,
     used_at TIMESTAMPTZ,
     created_by UUID REFERENCES users(id),
+    offer_id UUID REFERENCES candidate_offers(id),
     created_at TIMESTAMPTZ NOT NULL DEFAULT NOW()
 );
+CREATE INDEX idx_onboarding_tokens_offer_id ON onboarding_tokens (offer_id);
 
 -- 8. Bảng staging Onboarding (Nhân viên chỉ ghi vào đây, HR duyệt mới sang employees)
 CREATE TABLE onboarding_submissions (
