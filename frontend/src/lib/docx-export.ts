@@ -20,7 +20,7 @@ export interface ContractDocxData {
   include_signatures?: boolean;
 }
 
-/** Vẽ con dấu đỏ Công ty GTS Việt Nam + chữ ký Giám đốc ra PNG bytes để chèn vào Word. */
+/** Vẽ con dấu đen Công ty GTS Việt Nam + chữ ký Giám đốc ra PNG bytes để chèn vào Word. */
 function renderCompanySealPngBytes(): Uint8Array {
   const canvas = document.createElement("canvas");
   canvas.width = 440;
@@ -30,10 +30,10 @@ function renderCompanySealPngBytes(): Uint8Array {
 
   ctx.clearRect(0, 0, canvas.width, canvas.height);
 
-  // Vòng tròn con dấu đỏ
+  // Vòng tròn con dấu đen
   const cx = 144;
   const cy = 96;
-  ctx.strokeStyle = "#be123c";
+  ctx.strokeStyle = "#111827";
   ctx.lineWidth = 5;
   ctx.beginPath();
   ctx.arc(cx, cy, 80, 0, Math.PI * 2);
@@ -44,7 +44,7 @@ function renderCompanySealPngBytes(): Uint8Array {
   ctx.arc(cx, cy, 68, 0, Math.PI * 2);
   ctx.stroke();
 
-  ctx.fillStyle = "#be123c";
+  ctx.fillStyle = "#111827";
   ctx.textAlign = "center";
   ctx.font = "bold 13px Arial";
   ctx.fillText("CÔNG TY CỔ PHẦN", cx, cy - 28);

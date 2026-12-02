@@ -137,18 +137,18 @@ export function ContractDocumentSheet({
           <div className="text-[11px] text-slate-500 italic">(Ký, ghi rõ họ tên và đóng dấu)</div>
           <div className="h-24 flex items-center justify-center">
             <svg viewBox="0 0 220 96" className="h-24 w-auto select-none" aria-label="Con dấu và chữ ký Giám đốc GTS Việt Nam">
-              <circle cx="72" cy="48" r="40" fill="none" stroke="#be123c" strokeWidth="2.5" opacity="0.88" />
-              <circle cx="72" cy="48" r="34" fill="none" stroke="#be123c" strokeWidth="1" opacity="0.75" />
-              <text x="72" y="34" textAnchor="middle" fill="#be123c" fontSize="6.5" fontWeight="700" letterSpacing="0.4">
+              <circle cx="72" cy="48" r="40" fill="none" stroke="#111827" strokeWidth="2.5" opacity="0.88" />
+              <circle cx="72" cy="48" r="34" fill="none" stroke="#111827" strokeWidth="1" opacity="0.75" />
+              <text x="72" y="34" textAnchor="middle" fill="#111827" fontSize="6.5" fontWeight="700" letterSpacing="0.4">
                 CÔNG TY CỔ PHẦN
               </text>
-              <text x="72" y="48" textAnchor="middle" fill="#be123c" fontSize="8" fontWeight="800">
+              <text x="72" y="48" textAnchor="middle" fill="#111827" fontSize="8" fontWeight="800">
                 GTS VIỆT NAM
               </text>
-              <text x="72" y="61" textAnchor="middle" fill="#be123c" fontSize="6" fontWeight="600">
+              <text x="72" y="61" textAnchor="middle" fill="#111827" fontSize="6" fontWeight="600">
                 MST: 0108999888
               </text>
-              <text x="72" y="72" textAnchor="middle" fill="#be123c" fontSize="5.5" fontWeight="600">
+              <text x="72" y="72" textAnchor="middle" fill="#111827" fontSize="5.5" fontWeight="600">
                 TP. HÀ NỘI
               </text>
               <path
