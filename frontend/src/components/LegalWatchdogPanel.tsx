@@ -4,16 +4,13 @@ import React, { useState, useEffect } from "react";
 import { createPortal } from "react-dom";
 import { apiFetch } from "@/lib/api";
 import {
-  ShieldAlert,
   RefreshCw,
   FileText,
   ExternalLink,
   CheckCircle2,
   AlertTriangle,
   Sparkles,
-  Clock,
   ArrowRight,
-  Sliders,
   Check,
   X,
   Bot,

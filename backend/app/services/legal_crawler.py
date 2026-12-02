@@ -1,8 +1,7 @@
 import logging
-from datetime import datetime, timezone
 from typing import Any
 from app.db import get_conn
-from app.services.legal_ai_diff import MOCK_CRAWL_UPDATES, analyze_legal_diff_with_gemini
+from app.services.legal_ai_diff import MOCK_CRAWL_UPDATES
 
 logger = logging.getLogger(__name__)
 

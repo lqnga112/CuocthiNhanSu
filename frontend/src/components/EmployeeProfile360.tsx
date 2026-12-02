@@ -20,7 +20,6 @@ import SignatureModal from "@/components/SignatureModal";
 import SlideOverDrawer from "@/components/SlideOverDrawer";
 import ContractPreviewModal, { A4ContractPreviewData, ContractDocumentSheet } from "@/components/ContractPreviewModal";
 import MoneyInput from "@/components/MoneyInput";
-import BankAccountsInput from "@/components/BankAccountsInput";
 
 interface EmployeeProfile360Props {
   user: AuthUser;
