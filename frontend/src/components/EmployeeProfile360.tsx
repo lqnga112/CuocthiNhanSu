@@ -13,8 +13,8 @@ import {
   STATUS_LABELS,
 } from "@/lib/labels";
 import {
-  AlertTriangle, Briefcase, Calendar, CheckCircle2, Edit3, Eye, FileCheck2,
-  FileDown, History, Lock, PenTool, RefreshCw, ShieldAlert, Sparkles, UserX, Wallet,
+  AlertTriangle, Briefcase, Calendar, CheckCircle2, Clock, Edit3, Eye, FileCheck2,
+  FileDown, History, Lock, MessageSquareWarning, PenTool, RefreshCw, ShieldAlert, Sparkles, TrendingUp, UserX, Wallet, XCircle,
 } from "lucide-react";
 import SignatureModal from "@/components/SignatureModal";
 import SlideOverDrawer from "@/components/SlideOverDrawer";
@@ -74,8 +74,32 @@ export default function EmployeeProfile360({
     valid_to: "",
     is_foreign_or_elderly_exception: false,
     reason: "",
+    confirmation_hours: 48,
   });
   const [auditPreview, setAuditPreview] = useState<any | null>(null);
+  const [salaryConfirmChecked, setSalaryConfirmChecked] = useState<Record<string, boolean>>({});
+  const [feedbackContract, setFeedbackContract] = useState<any | null>(null);
+  const [feedbackNote, setFeedbackNote] = useState("");
+  const [revisingContract, setRevisingContract] = useState<any | null>(null);
+  const [reviseForm, setReviseForm] = useState({
+    contract_type: "fixed_term",
+    position_id: "",
+    salary: 15000000,
+    base_salary_reference: 15000000,
+    valid_from: "",
+    valid_to: "",
+    is_foreign_or_elderly_exception: false,
+    reason: "",
+    confirmation_hours: 48,
+  });
+  const [declineSignTarget, setDeclineSignTarget] = useState<any | null>(null);
+  const [declineSignReason, setDeclineSignReason] = useState("");
+  const [salaryPropForm, setSalaryPropForm] = useState({
+    proposed_salary: Number(empDetail.contracts?.[0]?.salary || 20000000),
+    effective_date: new Date().toISOString().slice(0, 10),
+    new_level_name: empDetail.employee?.level_name || "Middle",
+    reason: "",
+  });
 
   const getPositionsByDept = (deptId: string) => {
     const matched = meta.positions.filter((p) => p.department_id === deptId);
@@ -345,8 +369,14 @@ export default function EmployeeProfile360({
                           className={`text-xs px-2 py-0.5 rounded-full font-bold ${
                             c.status === "active"
                               ? "bg-emerald-100 text-emerald-700"
+                              : c.status === "pending_review"
+                              ? "bg-blue-100 text-blue-800"
+                              : c.status === "feedback_requested"
+                              ? "bg-orange-100 text-orange-800"
                               : c.status === "pending_approval"
                               ? "bg-amber-100 text-amber-700"
+                              : c.status === "sign_declined"
+                              ? "bg-red-100 text-red-700"
                               : "bg-slate-200 text-slate-600"
                           }`}
                         >
@@ -359,6 +389,170 @@ export default function EmployeeProfile360({
                         <b>{c.valid_from}</b> → <b>{c.valid_to || "Vô thời hạn"}</b>
                       </div>
                       {c.reason && <div className="text-xs text-slate-500 italic">Ghi chú: {c.reason}</div>}
+
+                      {/* Tiến trình xác nhận 2 bên + Hạn xác nhận (Luồng Nhân sự & Trưởng phòng -> Giám đốc) */}
+                      {(c.status === "pending_review" || c.status === "feedback_requested" || c.status === "pending_approval") && (
+                        <div className="pt-1.5 space-y-2">
+                          <div className="flex flex-wrap items-center gap-2 text-[11px]">
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
+                                c.employee_confirmed_at
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-100 text-slate-600 border border-slate-200"
+                              }`}
+                            >
+                              {c.employee_confirmed_at ? "✓ Nhân sự đã xác nhận & đồng ý lương" : "⏳ Chờ Nhân sự xác nhận lương"}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
+                                c.manager_confirmed_at
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : "bg-slate-100 text-slate-600 border border-slate-200"
+                              }`}
+                            >
+                              {c.manager_confirmed_at
+                                ? `✓ Trưởng phòng đã xác nhận${c.manager_confirmed_by_name ? ` (${c.manager_confirmed_by_name})` : ""}`
+                                : "⏳ Chờ Trưởng phòng xác nhận"}
+                            </span>
+                            <span
+                              className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
+                                c.status === "pending_approval"
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-slate-100 text-slate-400"
+                              }`}
+                            >
+                              {c.status === "pending_approval" ? "→ Đang chờ Giám đốc duyệt" : "→ Bước tiếp: Giám đốc duyệt"}
+                            </span>
+                            {c.confirmation_deadline && (
+                              <span
+                                className={`inline-flex items-center gap-1 px-2 py-0.5 rounded-full font-semibold ${
+                                  new Date(c.confirmation_deadline) < new Date()
+                                    ? "bg-red-100 text-red-700"
+                                    : "bg-indigo-50 text-indigo-700 border border-indigo-200"
+                                }`}
+                              >
+                                <Clock className="w-3 h-3" />
+                                Hạn xác nhận: {new Date(c.confirmation_deadline).toLocaleString("vi-VN")}
+                              </span>
+                            )}
+                          </div>
+
+                          {/* Khối phản hồi ngược nếu có sai thông tin */}
+                          {c.status === "feedback_requested" && c.feedback_note && (
+                            <div className="p-3 rounded-xl bg-orange-50 border border-orange-300 text-xs text-orange-950 space-y-1.5">
+                              <div className="font-bold flex items-center gap-1.5 text-orange-900">
+                                <MessageSquareWarning className="w-4 h-4 text-orange-600" />
+                                Phản hồi sai thông tin từ {c.feedback_by_name || "Nhân sự / Trưởng phòng"}
+                                {c.feedback_at && (
+                                  <span className="font-normal text-[11px] text-orange-700">
+                                    ({new Date(c.feedback_at).toLocaleString("vi-VN")})
+                                  </span>
+                                )}
+                              </div>
+                              <div className="italic">“{c.feedback_note}”</div>
+                              {user.role === "hr_admin" && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setRevisingContract(c);
+                                    setReviseForm({
+                                      contract_type: c.contract_type,
+                                      position_id: c.position_id,
+                                      salary: Number(c.salary || 15000000),
+                                      base_salary_reference: Number(c.base_salary_reference || c.salary || 15000000),
+                                      valid_from: c.valid_from,
+                                      valid_to: c.valid_to || "",
+                                      is_foreign_or_elderly_exception: Boolean(c.is_foreign_or_elderly_exception),
+                                      reason: c.reason || "",
+                                      confirmation_hours: 48,
+                                    });
+                                  }}
+                                  className="inline-flex items-center gap-1.5 text-xs font-bold bg-orange-600 hover:bg-orange-700 text-white px-3 py-1.5 rounded-lg cursor-pointer transition mt-1"
+                                >
+                                  <Edit3 className="w-3.5 h-3.5" /> Chỉnh sửa &amp; Gửi lại xác nhận
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Hành động xác nhận thông tin & mức lương / Feedback ngược cho Nhân sự & Trưởng phòng */}
+                          {c.status === "pending_review" &&
+                            ((user.employee_id === emp.id && !c.employee_confirmed_at) ||
+                              (user.role === "dept_manager" && user.employee_id !== emp.id && !c.manager_confirmed_at)) && (
+                              <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200 text-xs space-y-2">
+                                <label className="flex items-start gap-2 cursor-pointer font-semibold text-blue-950">
+                                  <input
+                                    type="checkbox"
+                                    checked={Boolean(salaryConfirmChecked[c.id])}
+                                    onChange={(e) =>
+                                      setSalaryConfirmChecked({ ...salaryConfirmChecked, [c.id]: e.target.checked })
+                                    }
+                                    className="mt-0.5"
+                                  />
+                                  <span>
+                                    Tôi đã kiểm tra thông tin hợp đồng và <b>xác nhận mức lương {formatVND(c.salary)} / tháng</b> là chính xác.
+                                  </span>
+                                </label>
+                                <div className="flex flex-wrap items-center gap-2">
+                                  <button
+                                    type="button"
+                                    onClick={async () => {
+                                      if (!salaryConfirmChecked[c.id]) {
+                                        showToast("Vui lòng tích chọn xác nhận mức lương trước khi đồng ý.");
+                                        return;
+                                      }
+                                      try {
+                                        const res = await apiFetch<any>(`/api/contracts/${c.id}/confirm-review`, {
+                                          method: "POST",
+                                          body: JSON.stringify({ action: "confirm", confirm_salary: true }),
+                                        });
+                                        showToast(res.message || "Đã xác nhận thông tin & mức lương!");
+                                        await onRefreshEmployee(emp.id, asOfDate);
+                                        await onRefreshAll();
+                                      } catch (e: unknown) {
+                                        showToast(e instanceof Error ? e.message : "Không thể xác nhận hợp đồng");
+                                      }
+                                    }}
+                                    className="inline-flex items-center gap-1.5 bg-emerald-600 hover:bg-emerald-700 text-white font-bold px-3 py-1.5 rounded-lg cursor-pointer transition"
+                                  >
+                                    <CheckCircle2 className="w-3.5 h-3.5" /> Xác nhận thông tin &amp; mức lương
+                                  </button>
+                                  <button
+                                    type="button"
+                                    onClick={() => {
+                                      setFeedbackContract(c);
+                                      setFeedbackNote("");
+                                    }}
+                                    className="inline-flex items-center gap-1.5 bg-orange-100 hover:bg-orange-200 text-orange-900 border border-orange-300 font-bold px-3 py-1.5 rounded-lg cursor-pointer transition"
+                                  >
+                                    <MessageSquareWarning className="w-3.5 h-3.5" /> Báo sai thông tin (Feedback ngược HR)
+                                  </button>
+                                </div>
+                              </div>
+                            )}
+                        </div>
+                      )}
+
+                      {/* Lý do từ chối ký (nếu HR hoặc Nhân sự đã từ chối ký) */}
+                      {(c.status === "sign_declined" || c.sign_decline_reason) && (
+                        <div className="mt-1.5 p-3 rounded-xl bg-red-50 border border-red-200 text-xs text-red-900 space-y-0.5">
+                          <div className="font-bold flex items-center gap-1.5 text-red-800">
+                            <XCircle className="w-3.5 h-3.5 text-red-600" />
+                            Đã từ chối ký hợp đồng
+                            {c.sign_declined_by_name && (
+                              <span> — Người từ chối: {c.sign_declined_by_name} ({ROLE_LABELS[c.sign_declined_by_role] || c.sign_declined_by_role})</span>
+                            )}
+                          </div>
+                          <div>
+                            <b>Lý do từ chối:</b> {c.sign_decline_reason}
+                          </div>
+                          {c.sign_declined_at && (
+                            <div className="text-[11px] text-red-600">
+                              Thời điểm: {new Date(c.sign_declined_at).toLocaleString("vi-VN")}
+                            </div>
+                          )}
+                        </div>
+                      )}
                       {c.employee_signed_at && (
                         <div className="pt-1 flex flex-wrap items-center gap-3">
                           <div className="text-xs text-emerald-700 font-semibold flex items-center gap-1">
@@ -467,6 +661,19 @@ export default function EmployeeProfile360({
                           <PenTool className="w-3.5 h-3.5" /> Ký Hợp đồng Điện tử
                         </button>
                       )}
+                      {!c.employee_signed_at &&
+                        (c.status === "active" || c.status === "pending_review" || c.status === "pending_approval") &&
+                        (user.employee_id === emp.id || user.role === "hr_admin" || user.role === "director") && (
+                          <button
+                            onClick={() => {
+                              setDeclineSignTarget(c);
+                              setDeclineSignReason("");
+                            }}
+                            className="inline-flex items-center gap-1.5 text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-2 rounded-lg cursor-pointer transition"
+                          >
+                            <XCircle className="w-3.5 h-3.5" /> Từ chối ký
+                          </button>
+                        )}
                       {!c.employee_signed_at && c.status === "active" && user.employee_id !== emp.id && (
                         <span className="inline-flex items-center gap-1 text-xs font-medium px-2.5 py-1.5 rounded-lg bg-slate-100 text-slate-500 border border-slate-200">
                           <PenTool className="w-3 h-3" /> Chờ nhân viên ký
@@ -505,9 +712,16 @@ export default function EmployeeProfile360({
               signature_data_url: activeInline.signature_data_url || null,
               signature_hash: activeInline.signature_hash || null,
               signer_ip: activeInline.signer_ip || null,
+              sign_declined_at: activeInline.sign_declined_at || null,
+              sign_decline_reason: activeInline.sign_decline_reason || null,
+              sign_declined_by_name: activeInline.sign_declined_by_name || null,
             };
             const canSignInline =
               !activeInline.employee_signed_at && activeInline.status === "active" && user.employee_id === emp.id;
+            const canDeclineInline =
+              !activeInline.employee_signed_at &&
+              (activeInline.status === "active" || activeInline.status === "pending_review" || activeInline.status === "pending_approval") &&
+              (user.employee_id === emp.id || user.role === "hr_admin" || user.role === "director");
 
             return (
               <div className="bg-slate-50/90 rounded-2xl border border-slate-200 shadow-sm p-5 space-y-3">
@@ -556,6 +770,11 @@ export default function EmployeeProfile360({
                     embedded
                     canSign={canSignInline}
                     onSignClick={() => setSigningContract(activeInline)}
+                    canDecline={canDeclineInline}
+                    onDeclineClick={() => {
+                      setDeclineSignTarget(activeInline);
+                      setDeclineSignReason("");
+                    }}
                   />
                 )}
               </div>
@@ -800,7 +1019,21 @@ export default function EmployeeProfile360({
                     placeholder="VD: Đạt đánh giá thử việc, chuyển HĐ 1 năm"
                   />
                 </div>
-                <div className="flex items-end pb-2">
+                <div>
+                  <label className="block font-semibold text-slate-600 mb-1">Thời hạn xác nhận (Nhân sự &amp; Trưởng phòng)</label>
+                  <select
+                    value={contractForm.confirmation_hours}
+                    onChange={(e) => setContractForm({ ...contractForm, confirmation_hours: Number(e.target.value) })}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  >
+                    <option value={24}>24 giờ (1 ngày)</option>
+                    <option value={48}>48 giờ (2 ngày — Mặc định)</option>
+                    <option value={72}>72 giờ (3 ngày)</option>
+                    <option value={120}>120 giờ (5 ngày)</option>
+                    <option value={168}>168 giờ (7 ngày)</option>
+                  </select>
+                </div>
+                <div className="sm:col-span-2 lg:col-span-3 flex items-center justify-between flex-wrap gap-2 pt-1">
                   <label className="flex items-center gap-2 cursor-pointer text-slate-700 font-medium">
                     <input
                       type="checkbox"
@@ -809,6 +1042,9 @@ export default function EmployeeProfile360({
                     />
                     Ngoại lệ Điều 20 (Cao tuổi / Nước ngoài)
                   </label>
+                  <span className="text-[11px] text-blue-700 font-medium">
+                    Luồng duyệt: Gửi Nhân sự &amp; Trưởng phòng xác nhận lương/thông tin → Tự động trình Ban Giám đốc → Nhân sự nhận lại HĐ để ký
+                  </span>
                 </div>
               </div>
 
@@ -1336,6 +1572,117 @@ export default function EmployeeProfile360({
                 >
                   Gửi phê duyệt biến động
                 </button>
+              </div>
+            </div>
+          )}
+
+          {/* LUỒNG 3 CẤP: TRƯỞNG PHÒNG ĐỀ XUẤT LƯƠNG -> GIÁM ĐỐC DUYỆT -> THẢ XUỐNG HR ĐỒNG Ý */}
+          {user.role === "dept_manager" && emp.current_status !== "resigned" && user.employee_id !== emp.id && (
+            <div className="bg-indigo-50/60 rounded-2xl border border-indigo-200 shadow-sm p-5 space-y-4">
+              <div>
+                <h3 className="font-bold text-indigo-950 text-sm uppercase tracking-wide flex items-center gap-2">
+                  <TrendingUp className="w-4 h-4 text-indigo-600" /> Trưởng phòng Đề xuất Điều chỉnh Lương (3 Cấp: TP → Giám đốc → HR)
+                </h3>
+                <p className="text-xs text-indigo-800 mt-0.5">
+                  Bước 1: Trưởng phòng đề xuất mức lương mới → Bước 2: Ban Giám đốc phê duyệt → Bước 3: Thả xuống Phòng Nhân sự (HR) xác nhận đồng ý &amp; ban hành Phụ lục.
+                </p>
+              </div>
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-3 gap-3 text-xs bg-white p-4 rounded-xl border border-indigo-100 items-start">
+                <div>
+                  <div className="flex items-center justify-between gap-2 mb-1">
+                    <label className="block font-semibold text-slate-700">Mức lương đề xuất mới (VNĐ) *</label>
+                    <button
+                      type="button"
+                      disabled={loadingSalary}
+                      onClick={async () => {
+                        try {
+                          setLoadingSalary(true);
+                          const q = new URLSearchParams({
+                            position_id: emp.position_id,
+                            level_name: salaryPropForm.new_level_name || emp.level_name || "Middle",
+                            employee_id: emp.id,
+                          });
+                          const res = await apiFetch<any>(`/api/movements/salary-suggestion?${q.toString()}`);
+                          setSalaryPropForm({ ...salaryPropForm, proposed_salary: res.recommended_salary });
+                          showToast(`Gợi ý lương chuẩn: ${formatVND(res.recommended_salary)} (${res.explanation})`);
+                        } catch (e: unknown) {
+                          showToast(e instanceof Error ? e.message : "Không thể tính đề xuất lương");
+                        } finally {
+                          setLoadingSalary(false);
+                        }
+                      }}
+                      className="inline-flex items-center gap-1 text-[11px] font-bold text-blue-600 hover:text-blue-800 cursor-pointer"
+                    >
+                      <Sparkles className="w-3 h-3" /> Gợi ý AI
+                    </button>
+                  </div>
+                  <MoneyInput
+                    value={salaryPropForm.proposed_salary}
+                    onChange={(val) => setSalaryPropForm({ ...salaryPropForm, proposed_salary: val })}
+                  />
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Cấp bậc (nếu điều chỉnh)</label>
+                  <select
+                    value={salaryPropForm.new_level_name}
+                    onChange={(e) => setSalaryPropForm({ ...salaryPropForm, new_level_name: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                  >
+                    {["Intern", "Fresher", "Junior", "Middle", "Senior", "Lead", "Manager", "Director"].map((lv) => (
+                      <option key={lv} value={lv}>{lv}</option>
+                    ))}
+                  </select>
+                </div>
+                <div>
+                  <label className="block font-semibold text-slate-700 mb-1">Ngày hiệu lực *</label>
+                  <input
+                    type="date"
+                    value={salaryPropForm.effective_date}
+                    onChange={(e) => setSalaryPropForm({ ...salaryPropForm, effective_date: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                  />
+                </div>
+                <div className="sm:col-span-2">
+                  <label className="block font-semibold text-slate-700 mb-1">Lý do &amp; cơ sở đề xuất tăng lương *</label>
+                  <input
+                    value={salaryPropForm.reason}
+                    onChange={(e) => setSalaryPropForm({ ...salaryPropForm, reason: e.target.value })}
+                    className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                    placeholder="VD: Hoàn thành vượt KPI quý, đảm nhận thêm đầu mục kỹ thuật trọng yếu..."
+                  />
+                </div>
+                <div className="flex items-end">
+                  <button
+                    type="button"
+                    onClick={async () => {
+                      if (!salaryPropForm.reason.trim()) {
+                        showToast("Vui lòng nhập lý do đề xuất điều chỉnh lương.");
+                        return;
+                      }
+                      try {
+                        const res = await apiFetch<any>("/api/movements/salary-proposal", {
+                          method: "POST",
+                          body: JSON.stringify({
+                            employee_id: emp.id,
+                            proposed_salary: salaryPropForm.proposed_salary,
+                            effective_date: salaryPropForm.effective_date,
+                            new_level_name: salaryPropForm.new_level_name,
+                            reason: salaryPropForm.reason,
+                          }),
+                        });
+                        showToast(res.message || "Đã gửi đề xuất lương lên Ban Giám đốc!");
+                        setSalaryPropForm({ ...salaryPropForm, reason: "" });
+                        await onRefreshAll();
+                      } catch (e: unknown) {
+                        showToast(e instanceof Error ? e.message : "Không thể gửi đề xuất lương");
+                      }
+                    }}
+                    className="w-full bg-indigo-600 hover:bg-indigo-700 text-white font-bold px-4 py-2 rounded-lg cursor-pointer transition"
+                  >
+                    Gửi đề xuất lên Giám đốc
+                  </button>
+                </div>
               </div>
             </div>
           )}
@@ -1873,10 +2220,23 @@ export default function EmployeeProfile360({
             signature_data_url: previewContract.signature_data_url || null,
             signature_hash: previewContract.signature_hash || null,
             signer_ip: previewContract.signer_ip || null,
+            sign_declined_at: previewContract.sign_declined_at || null,
+            sign_decline_reason: previewContract.sign_decline_reason || null,
+            sign_declined_by_name: previewContract.sign_declined_by_name || null,
           }}
           canSign={!previewContract.employee_signed_at && previewContract.status === "active" && user.employee_id === emp.id}
           onSignClick={() => {
             setSigningContract(previewContract);
+            setPreviewContract(null);
+          }}
+          canDecline={
+            !previewContract.employee_signed_at &&
+            (previewContract.status === "active" || previewContract.status === "pending_review" || previewContract.status === "pending_approval") &&
+            (user.employee_id === emp.id || user.role === "hr_admin" || user.role === "director")
+          }
+          onDeclineClick={() => {
+            setDeclineSignTarget(previewContract);
+            setDeclineSignReason("");
             setPreviewContract(null);
           }}
           onClose={() => setPreviewContract(null)}
@@ -1921,6 +2281,263 @@ export default function EmployeeProfile360({
             await onRefreshAll();
           }}
         />
+      )}
+
+      {/* MODAL PHẢN HỒI NGƯỢC KHI SAI THÔNG TIN HỢP ĐỒNG */}
+      {feedbackContract && (
+        <div
+          onClick={() => setFeedbackContract(null)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+              <MessageSquareWarning className="w-5 h-5 text-orange-600" />
+              Báo sai thông tin Hợp đồng ({feedbackContract.contract_code})
+            </h3>
+            <p className="text-xs text-slate-600">
+              Nội dung phản hồi sẽ được gửi ngược trực tiếp về Phòng Nhân sự (HR) để chỉnh sửa lại thông tin / mức lương trước khi trình Ban Giám đốc.
+            </p>
+            <textarea
+              rows={4}
+              value={feedbackNote}
+              onChange={(e) => setFeedbackNote(e.target.value)}
+              placeholder="Ghi rõ thông tin bị sai (VD: Sai mức lương thỏa thuận, sai ngày hiệu lực hoặc chức danh)..."
+              className="w-full border border-slate-300 rounded-xl p-3 text-xs focus:outline-none focus:border-orange-500"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setFeedbackContract(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!feedbackNote.trim()) {
+                    showToast("Vui lòng nhập nội dung phản hồi thông tin bị sai.");
+                    return;
+                  }
+                  try {
+                    const res = await apiFetch<any>(`/api/contracts/${feedbackContract.id}/confirm-review`, {
+                      method: "POST",
+                      body: JSON.stringify({ action: "feedback", feedback_note: feedbackNote.trim() }),
+                    });
+                    showToast(res.message || "Đã gửi phản hồi ngược về HR!");
+                    setFeedbackContract(null);
+                    setFeedbackNote("");
+                    await onRefreshEmployee(emp.id, asOfDate);
+                    await onRefreshAll();
+                  } catch (e: unknown) {
+                    showToast(e instanceof Error ? e.message : "Không thể gửi phản hồi");
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Gửi phản hồi ngược về HR
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL HR CHỈNH SỬA & GỬI LẠI HỢP ĐỒNG SAU PHẢN HỒI */}
+      {revisingContract && (
+        <div
+          onClick={() => setRevisingContract(null)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-2xl w-full p-6 shadow-2xl border border-slate-200 space-y-4 max-h-[90vh] overflow-y-auto"
+          >
+            <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+              <Edit3 className="w-5 h-5 text-orange-600" />
+              HR Chỉnh sửa &amp; Gửi lại Hợp đồng ({revisingContract.contract_code})
+            </h3>
+            {revisingContract.feedback_note && (
+              <div className="p-3 rounded-xl bg-orange-50 border border-orange-200 text-xs text-orange-900">
+                <b>Phản hồi cần sửa:</b> {revisingContract.feedback_note}
+              </div>
+            )}
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 text-xs">
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Loại hợp đồng</label>
+                <select
+                  value={reviseForm.contract_type}
+                  onChange={(e) => setReviseForm({ ...reviseForm, contract_type: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                >
+                  <option value="probation">Hợp đồng Thử việc</option>
+                  <option value="fixed_term">Xác định thời hạn</option>
+                  <option value="indefinite">Không xác định thời hạn</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Vị trí</label>
+                <select
+                  value={reviseForm.position_id}
+                  onChange={(e) => setReviseForm({ ...reviseForm, position_id: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                >
+                  {meta.positions.map((p) => (
+                    <option key={p.id} value={p.id}>{p.title}</option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Mức lương mới (VNĐ)</label>
+                <MoneyInput
+                  value={reviseForm.salary}
+                  onChange={(val) => setReviseForm({ ...reviseForm, salary: val })}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Lương tham chiếu (Điều 26)</label>
+                <MoneyInput
+                  value={reviseForm.base_salary_reference}
+                  onChange={(val) => setReviseForm({ ...reviseForm, base_salary_reference: val })}
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Ngày bắt đầu</label>
+                <input
+                  type="date"
+                  value={reviseForm.valid_from}
+                  onChange={(e) => setReviseForm({ ...reviseForm, valid_from: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Ngày hết hạn (trống nếu VTH)</label>
+                <input
+                  type="date"
+                  value={reviseForm.valid_to}
+                  onChange={(e) => setReviseForm({ ...reviseForm, valid_to: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Gia hạn thời gian xác nhận</label>
+                <select
+                  value={reviseForm.confirmation_hours}
+                  onChange={(e) => setReviseForm({ ...reviseForm, confirmation_hours: Number(e.target.value) })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2 bg-white"
+                >
+                  <option value={24}>24 giờ</option>
+                  <option value={48}>48 giờ</option>
+                  <option value={72}>72 giờ</option>
+                </select>
+              </div>
+              <div>
+                <label className="block font-semibold text-slate-600 mb-1">Ghi chú điều chỉnh *</label>
+                <input
+                  value={reviseForm.reason}
+                  onChange={(e) => setReviseForm({ ...reviseForm, reason: e.target.value })}
+                  className="w-full border border-slate-300 rounded-lg px-3 py-2"
+                />
+              </div>
+            </div>
+            <div className="flex justify-end gap-2 pt-2">
+              <button
+                type="button"
+                onClick={() => setRevisingContract(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  try {
+                    const res = await apiFetch<any>(`/api/contracts/${revisingContract.id}/revise`, {
+                      method: "PATCH",
+                      body: JSON.stringify({
+                        ...reviseForm,
+                        valid_to: reviseForm.valid_to || null,
+                      }),
+                    });
+                    showToast(res.message || "Đã cập nhật và gửi lại xác nhận!");
+                    setRevisingContract(null);
+                    await onRefreshEmployee(emp.id, asOfDate);
+                    await onRefreshAll();
+                  } catch (e: unknown) {
+                    showToast(e instanceof Error ? e.message : "Không thể cập nhật hợp đồng");
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-blue-600 hover:bg-blue-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Lưu &amp; Gửi lại cho Nhân sự &amp; Trưởng phòng
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* MODAL TỪ CHỐI KÝ HỢP ĐỒNG (BẮT BUỘC NHẬP LÝ DO — CHO CẢ NHÂN SỰ & HR) */}
+      {declineSignTarget && (
+        <div
+          onClick={() => setDeclineSignTarget(null)}
+          className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+        >
+          <div
+            onClick={(e) => e.stopPropagation()}
+            className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4"
+          >
+            <h3 className="font-bold text-slate-900 text-base flex items-center gap-2">
+              <XCircle className="w-5 h-5 text-red-600" />
+              Từ chối ký Hợp đồng ({declineSignTarget.contract_code})
+            </h3>
+            <p className="text-xs text-slate-600">
+              Bắt buộc nhập rõ lý do từ chối ký. Lý do sẽ được lưu vĩnh viễn vào Nhật ký Kiểm toán và gửi thông báo ngay cho các bên liên quan (HR, Nhân sự, Trưởng phòng, Ban Giám đốc).
+            </p>
+            <textarea
+              rows={4}
+              value={declineSignReason}
+              onChange={(e) => setDeclineSignReason(e.target.value)}
+              placeholder="Nhập lý do từ chối ký hợp đồng (Bắt buộc)..."
+              className="w-full border border-slate-300 rounded-xl p-3 text-xs focus:outline-none focus:border-red-500"
+            />
+            <div className="flex justify-end gap-2">
+              <button
+                type="button"
+                onClick={() => setDeclineSignTarget(null)}
+                className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+              >
+                Hủy bỏ
+              </button>
+              <button
+                type="button"
+                onClick={async () => {
+                  if (!declineSignReason.trim()) {
+                    showToast("Bắt buộc nhập lý do khi từ chối ký hợp đồng.");
+                    return;
+                  }
+                  try {
+                    const res = await apiFetch<any>(`/api/contracts/${declineSignTarget.id}/decline-sign`, {
+                      method: "POST",
+                      body: JSON.stringify({ reason: declineSignReason.trim() }),
+                    });
+                    showToast(res.message || "Đã ghi nhận từ chối ký hợp đồng!");
+                    setDeclineSignTarget(null);
+                    setDeclineSignReason("");
+                    await onRefreshEmployee(emp.id, asOfDate);
+                    await onRefreshAll();
+                  } catch (e: unknown) {
+                    showToast(e instanceof Error ? e.message : "Không thể từ chối ký hợp đồng");
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-bold cursor-pointer"
+              >
+                Xác nhận Từ chối ký
+              </button>
+            </div>
+          </div>
+        </div>
       )}
     </div>
   );

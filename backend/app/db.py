@@ -1,8 +1,26 @@
 from contextlib import contextmanager
+import logging
+from pathlib import Path
 from typing import Any, Iterator
 import psycopg
 from psycopg.rows import dict_row
 from app.config import settings
+
+logger = logging.getLogger(__name__)
+
+
+def ensure_v7_schema() -> None:
+    """Idempotently apply v7 workflow & immutable legal history migration on startup."""
+    sql_path = Path(__file__).resolve().parents[2] / "database" / "migration_v7_workflows_and_legal_history.sql"
+    if not sql_path.exists():
+        return
+    try:
+        sql = sql_path.read_text(encoding="utf-8")
+        with get_conn() as conn:
+            conn.execute(sql)
+            conn.commit()
+    except Exception as exc:
+        logger.warning("Auto-applying migration v7 skipped/failed: %s", exc)
 
 
 @contextmanager

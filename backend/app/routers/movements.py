@@ -186,3 +186,116 @@ def propose_movement(body: MovementCreateRequest, user: dict[str, Any] = Depends
         write_audit_log(cur, user["sub"], user["role"], "PROPOSE_MOVEMENT", "approval_request", str(req["id"]), payload)
         conn.commit()
         return {"approval_request_id": str(req["id"]), "required_approver_role": required_role}
+
+
+class SalaryProposalRequest(BaseModel):
+    employee_id: str
+    proposed_salary: float
+    effective_date: date
+    new_level_name: str | None = None
+    reason: str
+
+
+@router.post("/salary-proposal")
+def dept_manager_propose_salary(
+    body: SalaryProposalRequest,
+    user: dict[str, Any] = Depends(require_roles("dept_manager")),
+):
+    """
+    Luồng 3 cấp: Trưởng phòng đề xuất lương -> Ban Giám đốc phê duyệt -> Thả xuống HR đồng ý & ban hành.
+    """
+    if not body.reason.strip():
+        raise HTTPException(status_code=400, detail="Bắt buộc nhập lý do đề xuất điều chỉnh lương.")
+    if body.proposed_salary <= 0:
+        raise HTTPException(status_code=400, detail="Mức lương đề xuất phải lớn hơn 0 VNĐ.")
+    if user.get("employee_id") and str(user.get("employee_id")) == body.employee_id:
+        raise HTTPException(status_code=403, detail="Vi phạm tách nhiệm vụ: Không được tự đề xuất tăng lương cho chính mình.")
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            "SELECT id, employee_code, full_name, department_id, position_id, level_name, current_status FROM employees WHERE id = %s",
+            (body.employee_id,),
+        )
+        emp = cur.fetchone()
+        if not emp:
+            raise HTTPException(status_code=404, detail="Không tìm thấy nhân sự.")
+        if emp["current_status"] == "resigned":
+            raise HTTPException(status_code=400, detail="Không thể đề xuất lương cho nhân sự đã nghỉ việc.")
+        if str(emp["department_id"]) != str(user.get("department_id")):
+            raise HTTPException(status_code=403, detail="Trưởng phòng chỉ được đề xuất lương cho nhân sự thuộc phòng ban mình quản lý.")
+
+        cur.execute(
+            "SELECT id, hire_date FROM employment_periods WHERE employee_id = %s AND status = 'active' ORDER BY period_number DESC LIMIT 1",
+            (body.employee_id,),
+        )
+        period = cur.fetchone()
+        if not period:
+            raise HTTPException(status_code=400, detail="Nhân sự không có đợt làm việc đang hoạt động.")
+        if body.effective_date < period["hire_date"]:
+            raise HTTPException(status_code=400, detail=f"Ngày hiệu lực ({body.effective_date}) không được sớm hơn ngày vào làm ({period['hire_date']}).")
+
+        cur.execute(
+            """
+            SELECT salary, valid_from FROM career_movements
+            WHERE employee_id = %s AND superseded_at IS NULL
+            ORDER BY valid_from DESC, recorded_at DESC LIMIT 1
+            """,
+            (body.employee_id,),
+        )
+        last_mov = cur.fetchone()
+        old_salary = float(last_mov["salary"]) if last_mov else 0.0
+        inc_pct = round(((body.proposed_salary - old_salary) / old_salary) * 100, 2) if old_salary > 0 else 0.0
+
+        level_name = (body.new_level_name or emp["level_name"] or "Middle").strip()
+        payload = {
+            "period_id": str(period["id"]),
+            "movement_type": "promotion",
+            "department_id": str(emp["department_id"]),
+            "position_id": str(emp["position_id"]),
+            "level_name": level_name,
+            "old_salary": old_salary,
+            "salary": body.proposed_salary,
+            "salary_increase_pct": inc_pct,
+            "valid_from": body.effective_date.isoformat(),
+            "is_retroactive": False,
+            "reason": body.reason.strip(),
+            "proposed_by_role": "dept_manager",
+        }
+
+        cur.execute(
+            """
+            INSERT INTO approval_requests (
+                request_type, target_employee_id, payload_json,
+                required_approver_role, workflow_stage, created_by
+            )
+            VALUES ('salary_proposal', %s, %s::jsonb, 'director', 'director_approval', %s)
+            RETURNING id
+            """,
+            (body.employee_id, json.dumps(payload, ensure_ascii=False), user["sub"]),
+        )
+        req = cur.fetchone()
+
+        new_sal_str = f"{int(body.proposed_salary):,} VNĐ".replace(",", ".")
+        old_sal_str = f"{int(old_salary):,} VNĐ".replace(",", ".") if old_salary > 0 else "N/A"
+        cur.execute("SELECT id FROM users WHERE role = 'director' AND COALESCE(is_active, TRUE) = TRUE")
+        for dir_u in cur.fetchall():
+            cur.execute(
+                "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                (
+                    dir_u["id"],
+                    f"Đề xuất lương từ Trưởng phòng: {emp['employee_code']}",
+                    f"Trưởng phòng {user['full_name']} đề xuất điều chỉnh lương cho {emp['full_name']} từ {old_sal_str} lên {new_sal_str} ({inc_pct:+.1f}%). Sau khi Giám đốc duyệt sẽ chuyển xuống HR xác nhận.",
+                ),
+            )
+
+        write_audit_log(
+            cur, user["sub"], user["role"], "PROPOSE_SALARY_ADJUSTMENT", "approval_request", str(req["id"]),
+            {"employee_code": emp["employee_code"], "old_salary": old_salary, "salary": body.proposed_salary, "reason": body.reason.strip()},
+        )
+        conn.commit()
+        return {
+            "approval_request_id": str(req["id"]),
+            "required_approver_role": "director",
+            "workflow_stage": "director_approval",
+            "message": "Đã gửi đề xuất điều chỉnh lương lên Ban Giám đốc phê duyệt. Sau khi Giám đốc duyệt sẽ chuyển xuống Phòng Nhân sự (HR) xác nhận.",
+        }

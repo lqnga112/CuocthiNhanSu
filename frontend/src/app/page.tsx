@@ -15,7 +15,7 @@ import LegalWatchdogPanel from "@/components/LegalWatchdogPanel";
 import {
   AUDIT_ACTION_LABELS, CONTRACT_TYPE_LABELS, EDU_LEVEL_LABELS, EMP_STATUS_LABELS,
   ENTITY_TYPE_LABELS, EXTRACTION_SOURCE_LABELS, formatApprovalPayload,
-  formatAuditDetails, REQUEST_TYPE_LABELS, ROLE_LABELS, STATUS_LABELS,
+  formatAuditDetails, formatVND, REQUEST_TYPE_LABELS, ROLE_LABELS, STATUS_LABELS,
 } from "@/lib/labels";
 import {
   AlertTriangle, Bell, BookOpen, CheckCircle2, Clock, Copy, Eye, ExternalLink, FileDown, KeyRound,
@@ -65,6 +65,7 @@ export default function TalentFlowHome() {
   const [submissions, setSubmissions] = useState<any[]>([]);
   const [approvedOnboardResult, setApprovedOnboardResult] = useState<any | null>(null);
   const [viewingAttachment, setViewingAttachment] = useState<{
+    submission: any;
     items: { label: string; filename: string; mime: string; dataB64: string }[];
     activeIdx: number;
   } | null>(null);
@@ -96,6 +97,9 @@ export default function TalentFlowHome() {
   const [approvalTypeFilter, setApprovalTypeFilter] = useState("all");
   const [rejectTargetId, setRejectTargetId] = useState<string | null>(null);
   const [rejectReason, setRejectReason] = useState("");
+  const [approvalSalaryConfirm, setApprovalSalaryConfirm] = useState<Record<string, boolean>>({});
+  const [approvalFeedbackTarget, setApprovalFeedbackTarget] = useState<any | null>(null);
+  const [approvalFeedbackNote, setApprovalFeedbackNote] = useState("");
 
   // Audit Logs, Notifications, Legal Rulebook & Labor Book (NĐ 145/2020)
   const [auditLogs, setAuditLogs] = useState<any[]>([]);
@@ -252,7 +256,7 @@ export default function TalentFlowHome() {
     });
   }, [employees, searchTerm, statusFilter, deptFilter]);
 
-  const pendingApprovalsCount = approvals.filter((a) => a.status === "pending").length;
+  const pendingApprovalsCount = approvals.filter((a) => a.status === "pending" || a.status === "feedback_requested").length;
   const pendingSubmissionsCount = submissions.filter((s) => s.status === "pending").length;
   const activeCount = employees.filter((e) => e.current_status === "active").length;
   const probationCount = employees.filter((e) => e.current_status === "probation").length;
@@ -656,11 +660,12 @@ export default function TalentFlowHome() {
           </div>
         )}
 
-        {/* Onboarding Attachment Preview Modal */}
-        {viewingAttachment && viewingAttachment.items[viewingAttachment.activeIdx] && (() => {
-          const curDoc = viewingAttachment.items[viewingAttachment.activeIdx];
-          let previewSrc = curDoc.dataB64;
-          if (!curDoc.mime.startsWith("image/") && curDoc.dataB64.includes("base64,")) {
+        {/* Onboarding Full Profile & Attachment Preview Modal */}
+        {viewingAttachment && (() => {
+          const sub = viewingAttachment.submission;
+          const curDoc = viewingAttachment.items[viewingAttachment.activeIdx] || null;
+          let previewSrc = curDoc ? curDoc.dataB64 : "";
+          if (curDoc && !curDoc.mime.startsWith("image/") && curDoc.dataB64.includes("base64,")) {
             try {
               const b64 = curDoc.dataB64.split("base64,")[1];
               const bin = atob(b64);
@@ -672,54 +677,130 @@ export default function TalentFlowHome() {
               previewSrc = curDoc.dataB64;
             }
           }
+          const infoFields: { label: string; value: string; wide?: boolean }[] = sub
+            ? [
+                { label: "Họ và tên", value: sub.full_name || "Chưa cung cấp" },
+                { label: "Số CCCD", value: sub.national_id || "Chưa cung cấp" },
+                { label: "Ngày sinh", value: sub.dob || "Chưa cung cấp" },
+                { label: "Giới tính", value: sub.gender || "Chưa cung cấp" },
+                { label: "Ngày cấp CCCD", value: sub.issue_date || "Chưa cung cấp" },
+                { label: "Có giá trị đến", value: sub.id_expiry_date || "Chưa cung cấp" },
+                { label: "Email", value: sub.email || "Chưa cung cấp" },
+                { label: "Số điện thoại", value: sub.phone || "Chưa cung cấp" },
+                { label: "Trình độ học vấn", value: sub.education || "Chưa cung cấp" },
+                { label: "Tài khoản ngân hàng", value: sub.bank_account || "Chưa cung cấp" },
+                { label: "Phòng ban tiếp nhận", value: sub.department_name || "Chưa xác định" },
+                { label: "Vị trí công tác", value: sub.position_title || "Chưa xác định" },
+                { label: "Mức lương đề xuất", value: sub.proposed_salary ? formatVND(sub.proposed_salary) : "Chưa xác định" },
+                { label: "Nguồn trích xuất", value: EXTRACTION_SOURCE_LABELS[sub.extraction_source] || sub.extraction_source || "—" },
+                { label: "Quê quán", value: sub.hometown || "Chưa cung cấp", wide: true },
+                { label: "Địa chỉ thường trú", value: sub.permanent_address || "Chưa cung cấp", wide: true },
+              ]
+            : [];
+
           return (
-            <div className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4">
-              <div className="bg-white rounded-2xl max-w-3xl w-full p-5 shadow-2xl border border-slate-200 space-y-3">
-                <div className="flex items-center justify-between gap-2">
-                  <div className="font-bold text-sm text-slate-900 truncate">
-                    Tài liệu đính kèm ứng viên: {curDoc.label} ({curDoc.filename})
+            <div
+              onClick={() => setViewingAttachment(null)}
+              className="fixed inset-0 z-50 bg-slate-950/60 backdrop-blur-xs flex items-center justify-center p-4"
+            >
+              <div
+                onClick={(e) => e.stopPropagation()}
+                className="bg-white rounded-2xl max-w-4xl w-full max-h-[90vh] flex flex-col shadow-2xl border border-slate-200 overflow-hidden"
+              >
+                <div className="px-5 py-4 bg-slate-900 text-white flex items-center justify-between gap-2 shrink-0">
+                  <div className="min-w-0">
+                    <div className="font-bold text-sm truncate">
+                      Chi tiết Hồ sơ Ứng viên: {sub?.full_name || "Ứng viên"}
+                    </div>
+                    <div className="text-[11px] text-slate-300">
+                      {sub?.employee_confirmed_at
+                        ? `Ứng viên xác nhận lúc ${new Date(sub.employee_confirmed_at).toLocaleString("vi-VN")}`
+                        : "Hồ sơ tiếp nhận Onboarding"}
+                    </div>
                   </div>
-                  <div className="flex items-center gap-2 shrink-0">
-                    <a
-                      href={previewSrc}
-                      download={curDoc.filename}
-                      target="_blank"
-                      rel="noreferrer"
-                      className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
-                    >
-                      Mở / Tải tệp
-                    </a>
-                    <button onClick={() => setViewingAttachment(null)} className="text-slate-400 hover:text-slate-700 cursor-pointer">
-                      <X className="w-5 h-5" />
-                    </button>
-                  </div>
+                  <button onClick={() => setViewingAttachment(null)} className="text-slate-300 hover:text-white cursor-pointer p-1">
+                    <X className="w-5 h-5" />
+                  </button>
                 </div>
-                {viewingAttachment.items.length > 1 && (
-                  <div className="flex flex-wrap gap-1.5">
-                    {viewingAttachment.items.map((it, idx) => (
-                      <button
-                        key={idx}
-                        onClick={() => setViewingAttachment({ ...viewingAttachment, activeIdx: idx })}
-                        className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
-                          idx === viewingAttachment.activeIdx
-                            ? "bg-slate-900 text-white"
-                            : "bg-slate-100 hover:bg-slate-200 text-slate-700"
-                        }`}
-                      >
-                        {it.label}
-                      </button>
-                    ))}
+
+                <div className="p-5 overflow-y-auto space-y-5 flex-1">
+                  {/* PHẦN 1: TOÀN BỘ THÔNG TIN ỨNG VIÊN ĐÃ NỘP */}
+                  <div className="space-y-2.5">
+                    <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                      1. Toàn bộ Thông tin Cá nhân &amp; Tiếp nhận
+                    </div>
+                    <div className="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 gap-2.5 text-xs">
+                      {infoFields.map((f, idx) => (
+                        <div
+                          key={idx}
+                          className={`p-2.5 rounded-xl bg-slate-50 border border-slate-200/80 ${f.wide ? "sm:col-span-2 md:col-span-3" : ""}`}
+                        >
+                          <div className="text-[11px] text-slate-400 font-medium">{f.label}</div>
+                          <div className="font-semibold text-slate-900 mt-0.5 break-words">{f.value}</div>
+                        </div>
+                      ))}
+                    </div>
                   </div>
-                )}
-                <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
-                  Bảo mật Luật BVDLCN 91/2025/QH15: Tệp ảnh gốc này chỉ lưu tạm phục vụ đối chiếu và sẽ tự động xóa vĩnh viễn ngay khi HR bấm Duyệt hoặc Từ chối.
-                </p>
-                <div className="border rounded-xl overflow-hidden bg-slate-100 max-h-[65vh] flex items-center justify-center p-2">
-                  {curDoc.mime.startsWith("image/") ? (
-                    <img src={previewSrc} alt={curDoc.filename} className="max-h-[60vh] object-contain" />
-                  ) : (
-                    <iframe key={curDoc.filename + viewingAttachment.activeIdx} src={previewSrc} title={curDoc.filename} className="w-full h-[55vh]" />
-                  )}
+
+                  {/* PHẦN 2: TOÀN BỘ TÀI LIỆU ĐÍNH KÈM (CCCD + HỒ SƠ BỔ SUNG) */}
+                  <div className="space-y-2.5">
+                    <div className="flex items-center justify-between gap-2 flex-wrap">
+                      <div className="text-xs font-bold uppercase tracking-wider text-slate-700">
+                        2. Tài liệu Đính kèm ({viewingAttachment.items.length} tệp)
+                      </div>
+                      {curDoc && (
+                        <a
+                          href={previewSrc}
+                          download={curDoc.filename}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="text-xs font-semibold px-2.5 py-1 rounded-lg bg-blue-50 hover:bg-blue-100 text-blue-700 border border-blue-200"
+                        >
+                          Mở / Tải tệp ({curDoc.filename})
+                        </a>
+                      )}
+                    </div>
+
+                    {viewingAttachment.items.length === 0 ? (
+                      <div className="p-4 rounded-xl bg-slate-50 border border-dashed border-slate-300 text-xs text-slate-500 text-center">
+                        {sub?.status === "pending"
+                          ? "Ứng viên chưa đính kèm tệp ảnh/PDF nào."
+                          : "Tệp ảnh CCCD gốc đã được tự động xóa vĩnh viễn sau khi phê duyệt/từ chối theo Luật BVDLCN 91/2025/QH15."}
+                      </div>
+                    ) : (
+                      <>
+                        {viewingAttachment.items.length > 1 && (
+                          <div className="flex flex-wrap gap-1.5">
+                            {viewingAttachment.items.map((it, idx) => (
+                              <button
+                                key={idx}
+                                onClick={() => setViewingAttachment({ ...viewingAttachment, activeIdx: idx })}
+                                className={`px-3 py-1.5 rounded-lg text-xs font-semibold cursor-pointer transition ${
+                                  idx === viewingAttachment.activeIdx
+                                    ? "bg-slate-900 text-white"
+                                    : "bg-slate-100 hover:bg-slate-200 text-slate-700"
+                                }`}
+                              >
+                                {it.label}
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        <p className="text-xs text-amber-800 bg-amber-50 border border-amber-200 px-3 py-2 rounded-xl">
+                          Bảo mật Luật BVDLCN 91/2025/QH15: Tệp ảnh gốc này chỉ lưu tạm phục vụ đối chiếu và sẽ tự động xóa vĩnh viễn ngay khi HR bấm Duyệt hoặc Từ chối.
+                        </p>
+                        {curDoc && (
+                          <div className="border rounded-xl overflow-hidden bg-slate-100 max-h-[55vh] flex items-center justify-center p-2">
+                            {curDoc.mime.startsWith("image/") ? (
+                              <img src={previewSrc} alt={curDoc.filename} className="max-h-[50vh] object-contain" />
+                            ) : (
+                              <iframe key={curDoc.filename + viewingAttachment.activeIdx} src={previewSrc} title={curDoc.filename} className="w-full h-[50vh]" />
+                            )}
+                          </div>
+                        )}
+                      </>
+                    )}
+                  </div>
                 </div>
               </div>
             </div>
@@ -812,6 +893,52 @@ export default function TalentFlowHome() {
                   className="px-4 py-2 rounded-xl bg-red-600 hover:bg-red-700 text-white text-xs font-semibold cursor-pointer"
                 >
                   Xác nhận Từ chối
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {approvalFeedbackTarget && (
+          <div className="fixed inset-0 z-50 bg-slate-900/50 backdrop-blur-xs flex items-center justify-center p-4">
+            <div className="bg-white rounded-2xl max-w-md w-full p-6 shadow-2xl border border-slate-200 space-y-4">
+              <h3 className="font-bold text-slate-900">Báo sai thông tin Hợp đồng (Feedback ngược HR)</h3>
+              <p className="text-xs text-slate-600">
+                Gửi phản hồi ngược về Phòng Nhân sự (HR) để chỉnh sửa thông tin / mức lương trước khi trình Ban Giám đốc.
+              </p>
+              <textarea
+                rows={3}
+                value={approvalFeedbackNote}
+                onChange={(e) => setApprovalFeedbackNote(e.target.value)}
+                placeholder="Ghi rõ thông tin bị sai (bắt buộc)..."
+                className="w-full border border-slate-300 rounded-xl p-3 text-sm"
+              />
+              <div className="flex justify-end gap-2">
+                <button
+                  onClick={() => { setApprovalFeedbackTarget(null); setApprovalFeedbackNote(""); }}
+                  className="px-4 py-2 rounded-xl border border-slate-200 text-xs font-semibold hover:bg-slate-50 cursor-pointer"
+                >
+                  Hủy
+                </button>
+                <button
+                  onClick={async () => {
+                    if (!approvalFeedbackNote.trim()) return showToast("Vui lòng nhập nội dung phản hồi!");
+                    try {
+                      const res = await apiFetch<any>(`/api/contracts/${approvalFeedbackTarget.target_entity_id}/confirm-review`, {
+                        method: "POST",
+                        body: JSON.stringify({ action: "feedback", feedback_note: approvalFeedbackNote.trim() }),
+                      });
+                      setApprovalFeedbackTarget(null);
+                      setApprovalFeedbackNote("");
+                      showToast(res?.message || "Đã gửi phản hồi ngược về HR!");
+                      await loadAll(user);
+                    } catch (e: unknown) {
+                      showToast(e instanceof Error ? e.message : "Lỗi gửi phản hồi");
+                    }
+                  }}
+                  className="px-4 py-2 rounded-xl bg-orange-600 hover:bg-orange-700 text-white text-xs font-semibold cursor-pointer"
+                >
+                  Gửi phản hồi ngược về HR
                 </button>
               </div>
             </div>
@@ -1161,6 +1288,16 @@ export default function TalentFlowHome() {
                         <div className="text-xs text-slate-500">
                           {[s.email, s.phone || "Chưa có SĐT", s.department_name, s.position_title].filter(Boolean).join(" • ")}
                         </div>
+                        <div className="text-[11px] text-slate-500 flex flex-wrap gap-x-3 gap-y-0.5">
+                          {s.dob && <span>NS: <b className="text-slate-700">{s.dob}</b></span>}
+                          {s.gender && <span>GT: <b className="text-slate-700">{s.gender}</b></span>}
+                          {s.education && <span>Học vấn: <b className="text-slate-700">{s.education}</b></span>}
+                          {s.bank_account && <span>TKNH: <b className="text-slate-700">{s.bank_account}</b></span>}
+                          {s.proposed_salary && <span>Lương đề xuất: <b className="text-emerald-700">{formatVND(s.proposed_salary)}</b></span>}
+                        </div>
+                        {s.permanent_address && (
+                          <div className="text-[11px] text-slate-500">Thường trú: {s.permanent_address}</div>
+                        )}
                         {Array.isArray(s.hr_documents_meta) && s.hr_documents_meta.length > 0 && (
                           <div className="flex flex-wrap gap-1 pt-0.5">
                             {s.hr_documents_meta.map((d: any, i: number) => (
@@ -1176,44 +1313,42 @@ export default function TalentFlowHome() {
                       </div>
 
                       <div className="flex items-center gap-2 flex-wrap">
-                        {s.has_attachment && (user.role === "hr_admin" || user.role === "director") && (
+                        {(user.role === "hr_admin" || user.role === "director") && (
                           <button
                             onClick={async () => {
-                              try {
-                                const att = await apiFetch<any>(`/api/onboarding/submissions/${s.id}/attachment`);
-                                const items: { label: string; filename: string; mime: string; dataB64: string }[] = [];
-                                if (att.attachment_data_b64) {
-                                  items.push({
-                                    label: "CCCD / Hồ sơ chính",
-                                    filename: att.attachment_filename || "CCCD",
-                                    mime: att.attachment_mime || "image/jpeg",
-                                    dataB64: att.attachment_data_b64,
-                                  });
-                                }
-                                if (Array.isArray(att.hr_documents)) {
-                                  for (const d of att.hr_documents) {
-                                    if (d?.data_b64) {
-                                      items.push({
-                                        label: d.label || d.doc_type,
-                                        filename: d.filename || "Ho_so",
-                                        mime: d.mime || "image/jpeg",
-                                        dataB64: d.data_b64,
-                                      });
+                              const items: { label: string; filename: string; mime: string; dataB64: string }[] = [];
+                              if (s.has_attachment) {
+                                try {
+                                  const att = await apiFetch<any>(`/api/onboarding/submissions/${s.id}/attachment`);
+                                  if (att.attachment_data_b64) {
+                                    items.push({
+                                      label: "CCCD / Hồ sơ chính",
+                                      filename: att.attachment_filename || "CCCD",
+                                      mime: att.attachment_mime || "image/jpeg",
+                                      dataB64: att.attachment_data_b64,
+                                    });
+                                  }
+                                  if (Array.isArray(att.hr_documents)) {
+                                    for (const d of att.hr_documents) {
+                                      if (d?.data_b64) {
+                                        items.push({
+                                          label: d.label || d.doc_type,
+                                          filename: d.filename || "Ho_so",
+                                          mime: d.mime || "image/jpeg",
+                                          dataB64: d.data_b64,
+                                        });
+                                      }
                                     }
                                   }
+                                } catch {
+                                  // Vẫn mở modal hiển thị đầy đủ thông tin hồ sơ dù tệp đã xóa hoặc chưa có
                                 }
-                                if (items.length === 0) {
-                                  showToast("Không có tệp đính kèm nào để hiển thị.");
-                                  return;
-                                }
-                                setViewingAttachment({ items, activeIdx: 0 });
-                              } catch (e: unknown) {
-                                showToast(e instanceof Error ? e.message : "Không tải được tệp đính kèm");
                               }
+                              setViewingAttachment({ submission: s, items, activeIdx: 0 });
                             }}
                             className="inline-flex items-center gap-1 bg-slate-100 hover:bg-slate-200 text-slate-700 text-xs font-semibold px-3 py-2 rounded-xl cursor-pointer transition"
                           >
-                            <Eye className="w-3.5 h-3.5" /> Xem tài liệu
+                            <Eye className="w-3.5 h-3.5" /> Xem hồ sơ &amp; tài liệu
                           </button>
                         )}
 
@@ -1384,7 +1519,7 @@ export default function TalentFlowHome() {
               <div className="divide-y divide-slate-100">
                 {approvals
                   .filter((a) => {
-                    const matchStatus = approvalFilter === "all" || a.status === "pending";
+                    const matchStatus = approvalFilter === "all" || a.status === "pending" || a.status === "feedback_requested";
                     const matchType = approvalTypeFilter === "all" || a.request_type === approvalTypeFilter;
                     const q = approvalSearch.trim().toLowerCase();
                     const matchSearch =
@@ -1395,9 +1530,20 @@ export default function TalentFlowHome() {
                   })
                   .map((a) => {
                     const isSelfCreated = a.created_by === user.id;
-                    const isTargetSelf = user.employee_id && a.target_employee_id === user.employee_id;
-                    const roleMismatch = a.required_approver_role === "director" && user.role !== "director";
-                    const canApprove = (user.role === "dept_manager" || user.role === "director") && !isSelfCreated && !isTargetSelf && !roleMismatch;
+                    const isTargetSelf = Boolean(user.employee_id && a.target_employee_id === user.employee_id);
+                    const isEmpMgrStage = a.workflow_stage === "emp_mgr_confirm" || a.required_approver_role === "emp_and_manager";
+                    const canConfirmAsEmp = isEmpMgrStage && a.status === "pending" && isTargetSelf && !a.employee_confirmed_at;
+                    const canConfirmAsMgr = isEmpMgrStage && a.status === "pending" && user.role === "dept_manager" && !isTargetSelf && !a.manager_confirmed_at;
+                    const roleMismatch =
+                      (a.required_approver_role === "director" && user.role !== "director") ||
+                      (a.required_approver_role === "hr_admin" && user.role !== "hr_admin") ||
+                      (a.required_approver_role === "dept_manager" && user.role !== "dept_manager" && user.role !== "director");
+                    const canApprove =
+                      !isEmpMgrStage &&
+                      (user.role === "dept_manager" || user.role === "director" || user.role === "hr_admin") &&
+                      !isSelfCreated &&
+                      !isTargetSelf &&
+                      !roleMismatch;
                     const formattedFields = formatApprovalPayload(a.payload_json, meta.departments, meta.positions);
 
                     return (
@@ -1409,17 +1555,87 @@ export default function TalentFlowHome() {
                             </span>
                             <span className="font-bold text-slate-900">{a.employee_code} — {a.employee_name}</span>
                             <span className="text-xs px-2.5 py-0.5 rounded-full bg-purple-100 text-purple-800 font-semibold">
-                              Cấp phê duyệt: {ROLE_LABELS[a.required_approver_role] || a.required_approver_role}
+                              Cấp hiện tại: {ROLE_LABELS[a.required_approver_role] || a.required_approver_role}
                             </span>
                             <span className={`text-xs px-2.5 py-0.5 rounded-full font-bold ${
-                              a.status === "approved" ? "bg-emerald-100 text-emerald-700" : a.status === "rejected" ? "bg-red-100 text-red-700" : "bg-amber-100 text-amber-800"
+                              a.status === "approved"
+                                ? "bg-emerald-100 text-emerald-700"
+                                : a.status === "rejected"
+                                ? "bg-red-100 text-red-700"
+                                : a.status === "feedback_requested"
+                                ? "bg-orange-100 text-orange-800"
+                                : "bg-amber-100 text-amber-800"
                             }`}>
                               {STATUS_LABELS[a.status] || a.status}
                             </span>
                           </div>
+
+                          {/* Stepper trực quan cho luồng Đề xuất lương 3 cấp (TP -> Giám đốc -> HR) */}
+                          {a.request_type === "salary_proposal" && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className="px-2 py-0.5 rounded-full bg-emerald-100 text-emerald-800 font-semibold">
+                                ✓ 1. Trưởng phòng đề xuất ({a.created_by_name})
+                              </span>
+                              <span className="text-slate-400">→</span>
+                              <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                                a.director_approved_at
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : a.workflow_stage === "director_approval" && a.status === "pending"
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}>
+                                {a.director_approved_at
+                                  ? `✓ 2. Giám đốc đã duyệt (${a.director_approved_by_name || "GĐ"})`
+                                  : "⏳ 2. Chờ Ban Giám đốc duyệt"}
+                              </span>
+                              <span className="text-slate-400">→</span>
+                              <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                                a.hr_confirmed_at
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : a.workflow_stage === "hr_confirm" && a.status === "pending"
+                                  ? "bg-blue-100 text-blue-900"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}>
+                                {a.hr_confirmed_at
+                                  ? `✓ 3. HR đã đồng ý (${a.hr_confirmed_by_name || "HR"})`
+                                  : a.workflow_stage === "hr_confirm"
+                                  ? "⏳ 3. Chờ HR xác nhận & ban hành"
+                                  : "3. Thả xuống HR đồng ý"}
+                              </span>
+                            </div>
+                          )}
+
+                          {/* Stepper trực quan cho luồng Hợp đồng (Nhân sự & TP -> Giám đốc -> Nhân sự nhận HĐ) */}
+                          {(a.request_type === "contract_new" || a.request_type === "contract_renew") && a.workflow_stage && a.workflow_stage !== "standard" && (
+                            <div className="flex flex-wrap items-center gap-1.5 text-[11px]">
+                              <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                                a.employee_confirmed_at ? "bg-emerald-100 text-emerald-800" : "bg-blue-50 text-blue-800 border border-blue-200"
+                              }`}>
+                                {a.employee_confirmed_at ? "✓ Nhân sự đã xác nhận lương" : "⏳ Chờ Nhân sự xác nhận lương"}
+                              </span>
+                              <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                                a.manager_confirmed_at ? "bg-emerald-100 text-emerald-800" : "bg-blue-50 text-blue-800 border border-blue-200"
+                              }`}>
+                                {a.manager_confirmed_at
+                                  ? `✓ Trưởng phòng đã xác nhận (${a.manager_confirmed_by_name || "TP"})`
+                                  : "⏳ Chờ Trưởng phòng xác nhận"}
+                              </span>
+                              <span className="text-slate-400">→</span>
+                              <span className={`px-2 py-0.5 rounded-full font-semibold ${
+                                a.director_approved_at || a.status === "approved"
+                                  ? "bg-emerald-100 text-emerald-800"
+                                  : a.workflow_stage === "director_approval"
+                                  ? "bg-amber-100 text-amber-900"
+                                  : "bg-slate-100 text-slate-500"
+                              }`}>
+                                {a.director_approved_at || a.status === "approved" ? "✓ Giám đốc duyệt → Nhân sự nhận HĐ" : "Giám đốc duyệt cuối"}
+                              </span>
+                            </div>
+                          )}
+
                           <div className="text-xs text-slate-500">
                             Người lập đề xuất: <b>{a.created_by_name}</b> • Thời gian gửi: {new Date(a.created_at).toLocaleString("vi-VN")}
-                            {a.approved_by_name && <> • Người xử lý: <b>{a.approved_by_name}</b></>}
+                            {a.approved_by_name && <> • Người xử lý cuối: <b>{a.approved_by_name}</b></>}
                           </div>
 
                           {/* Hiển thị chi tiết đẹp mắt chuẩn doanh nghiệp thay cho JSON thô */}
@@ -1443,6 +1659,79 @@ export default function TalentFlowHome() {
                             </div>
                           )}
 
+                          {a.feedback_note && (
+                            <div className="text-xs text-orange-900 bg-orange-50 border border-orange-200 px-3 py-2 rounded-lg space-y-1">
+                              <div>
+                                <b>Phản hồi ngược báo sai thông tin ({a.feedback_by_name || "Nhân sự / Trưởng phòng"}):</b> {a.feedback_note}
+                              </div>
+                              {user.role === "hr_admin" && (
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setTab("employees");
+                                    selectEmployee(a.target_employee_id);
+                                  }}
+                                  className="text-xs font-bold text-orange-700 underline cursor-pointer"
+                                >
+                                  Mở Hồ sơ 360° để chỉnh sửa &amp; gửi lại →
+                                </button>
+                              )}
+                            </div>
+                          )}
+
+                          {/* Hành động xác nhận thông tin & mức lương / Feedback ngược ngay trên Tab Phê duyệt */}
+                          {(canConfirmAsEmp || canConfirmAsMgr) && a.target_entity_id && (
+                            <div className="p-3 rounded-xl bg-blue-50/80 border border-blue-200 text-xs space-y-2">
+                              <label className="flex items-start gap-2 cursor-pointer font-semibold text-blue-950">
+                                <input
+                                  type="checkbox"
+                                  checked={Boolean(approvalSalaryConfirm[a.id])}
+                                  onChange={(e) =>
+                                    setApprovalSalaryConfirm({ ...approvalSalaryConfirm, [a.id]: e.target.checked })
+                                  }
+                                  className="mt-0.5"
+                                />
+                                <span>
+                                  Tôi xác nhận thông tin hợp đồng và mức lương đề xuất là chính xác.
+                                </span>
+                              </label>
+                              <div className="flex flex-wrap gap-2">
+                                <button
+                                  type="button"
+                                  onClick={async () => {
+                                    if (!approvalSalaryConfirm[a.id]) {
+                                      showToast("Vui lòng tích chọn xác nhận mức lương trước khi đồng ý.");
+                                      return;
+                                    }
+                                    try {
+                                      const res = await apiFetch<any>(`/api/contracts/${a.target_entity_id}/confirm-review`, {
+                                        method: "POST",
+                                        body: JSON.stringify({ action: "confirm", confirm_salary: true }),
+                                      });
+                                      showToast(res.message || "Đã xác nhận thông tin & mức lương!");
+                                      await loadAll(user);
+                                    } catch (e: unknown) {
+                                      showToast(e instanceof Error ? e.message : "Không thể xác nhận");
+                                    }
+                                  }}
+                                  className="bg-emerald-600 hover:bg-emerald-700 text-white text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer"
+                                >
+                                  Xác nhận thông tin &amp; mức lương
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setApprovalFeedbackTarget(a);
+                                    setApprovalFeedbackNote("");
+                                  }}
+                                  className="bg-orange-100 hover:bg-orange-200 text-orange-900 border border-orange-300 text-xs font-bold px-3 py-1.5 rounded-lg cursor-pointer"
+                                >
+                                  Báo sai thông tin (Feedback ngược HR)
+                                </button>
+                              </div>
+                            </div>
+                          )}
+
                           {a.reject_reason && (
                             <div className="text-xs text-red-700 bg-red-50 border border-red-200 px-3 py-2 rounded-lg">
                               <b>Lý do từ chối:</b> {a.reject_reason}
@@ -1450,15 +1739,15 @@ export default function TalentFlowHome() {
                           )}
                         </div>
 
-                        {a.status === "pending" && (user.role === "dept_manager" || user.role === "director") && (
+                        {a.status === "pending" && !isEmpMgrStage && (user.role === "dept_manager" || user.role === "director" || user.role === "hr_admin") && (
                           <div className="flex flex-col items-end gap-2">
                             <div className="flex gap-2">
                               <button
                                 disabled={!canApprove}
                                 onClick={async () => {
                                   try {
-                                    await apiFetch(`/api/approvals/${a.id}/decide`, { method: "POST", body: JSON.stringify({ decision: "approved" }) });
-                                    showToast("Đã phê duyệt thành công!");
+                                    const res = await apiFetch<any>(`/api/approvals/${a.id}/decide`, { method: "POST", body: JSON.stringify({ decision: "approved" }) });
+                                    showToast(res?.message || "Đã phê duyệt thành công!");
                                     await loadAll(user);
                                   } catch (e: unknown) {
                                     showToast(e instanceof Error ? e.message : "Không thể duyệt");
@@ -1466,7 +1755,8 @@ export default function TalentFlowHome() {
                                 }}
                                 className="bg-emerald-600 hover:bg-emerald-700 disabled:opacity-40 text-white text-xs font-semibold px-3.5 py-2 rounded-xl flex items-center gap-1.5 cursor-pointer"
                               >
-                                <CheckCircle2 className="w-3.5 h-3.5" /> Phê duyệt
+                                <CheckCircle2 className="w-3.5 h-3.5" />
+                                {a.required_approver_role === "hr_admin" ? "HR Đồng ý & Ban hành" : "Phê duyệt"}
                               </button>
                               <button
                                 disabled={!canApprove}
@@ -1478,7 +1768,9 @@ export default function TalentFlowHome() {
                             </div>
                             {!canApprove && (
                               <span className="text-[11px] text-red-600 font-medium">
-                                {roleMismatch ? "Yêu cầu thẩm quyền Ban Giám đốc" : "Bị khóa theo quy tắc tách nhiệm vụ"}
+                                {roleMismatch
+                                  ? `Yêu cầu thẩm quyền: ${ROLE_LABELS[a.required_approver_role] || a.required_approver_role}`
+                                  : "Bị khóa theo quy tắc tách nhiệm vụ"}
                               </span>
                             )}
                           </div>
@@ -1486,7 +1778,7 @@ export default function TalentFlowHome() {
                       </div>
                     );
                   })}
-                {approvals.filter((a) => approvalFilter === "all" || a.status === "pending").length === 0 && (
+                {approvals.filter((a) => approvalFilter === "all" || a.status === "pending" || a.status === "feedback_requested").length === 0 && (
                   <div className="p-10 text-center text-slate-400 text-sm">Không có yêu cầu nào trong hàng chờ.</div>
                 )}
               </div>

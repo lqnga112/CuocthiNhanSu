@@ -424,6 +424,7 @@ def test_contract_creation_and_approval_rbac(test_env):
     hr_h = test_env["headers_for"](test_env["u_hr"])
     mgr1_h = test_env["headers_for"](test_env["u_mgr1"])
     mgr2_h = test_env["headers_for"](test_env["u_mgr2"])
+    dir_h = test_env["headers_for"](test_env["u_dir"])
     emp1_id = test_env["emp1_id"]
     pos_id = test_env["pos_id"]
 
@@ -435,26 +436,192 @@ def test_contract_creation_and_approval_rbac(test_env):
         "valid_from": (date.today() + timedelta(days=1)).isoformat(),
         "valid_to": (date.today() + timedelta(days=365)).isoformat(),
         "reason": "Gia hạn hợp đồng định kỳ",
+        "confirmation_hours": 48,
     }
 
     # Employee cannot create contract
     assert client.post("/api/contracts", headers=emp1_h, json=payload).status_code == 403
 
-    # HR Admin creates contract approval request (increase < 15% -> dept_manager)
+    # HR Admin creates contract -> bắn về Nhân sự & Trưởng phòng xác nhận trước
     r_create = client.post("/api/contracts", headers=hr_h, json=payload)
     assert r_create.status_code == 200
     approval_id = r_create.json()["approval_request_id"]
+    contract_id = r_create.json()["contract_id"]
+    assert r_create.json()["required_approver_role"] == "emp_and_manager"
+    assert r_create.json()["confirmation_deadline"] is not None
 
-    # HR Admin cannot approve
+    # HR Admin cannot self-approve (Segregation of Duties -> 403)
     assert client.post(f"/api/approvals/{approval_id}/decide", headers=hr_h, json={"decision": "approved"}).status_code == 403
 
-    # Dept Manager of dept2 cannot approve dept1's contract
-    assert client.post(f"/api/approvals/{approval_id}/decide", headers=mgr2_h, json={"decision": "approved"}).status_code == 403
+    # Director cannot bypass Employee & Dept Manager confirmation -> 400
+    assert client.post(f"/api/approvals/{approval_id}/decide", headers=dir_h, json={"decision": "approved"}).status_code == 400
 
-    # Dept Manager of dept1 approves -> 200
-    r_approve = client.post(f"/api/approvals/{approval_id}/decide", headers=mgr1_h, json={"decision": "approved"})
+    # Dept Manager of dept2 cannot confirm dept1's contract -> 403
+    assert client.post(
+        f"/api/contracts/{contract_id}/confirm-review",
+        headers=mgr2_h,
+        json={"action": "confirm", "confirm_salary": True},
+    ).status_code == 403
+
+    # Employee sends reverse feedback when info is wrong
+    r_fb = client.post(
+        f"/api/contracts/{contract_id}/confirm-review",
+        headers=emp1_h,
+        json={"action": "feedback", "feedback_note": "Sai mức lương thỏa thuận, cần sửa thành 16.5tr"},
+    )
+    assert r_fb.status_code == 200
+    assert r_fb.json()["status"] == "feedback_requested"
+
+    # HR revises contract and resends to Employee & Dept Manager
+    r_rev = client.patch(
+        f"/api/contracts/{contract_id}/revise",
+        headers=hr_h,
+        json={**payload, "salary": 16500000, "reason": "Đã điều chỉnh lương theo phản hồi"},
+    )
+    assert r_rev.status_code == 200
+
+    # Confirm without salary checkbox -> 400
+    assert client.post(
+        f"/api/contracts/{contract_id}/confirm-review",
+        headers=emp1_h,
+        json={"action": "confirm", "confirm_salary": False},
+    ).status_code == 400
+
+    # Employee confirms info & salary -> waiting for Dept Manager
+    r_emp_ok = client.post(
+        f"/api/contracts/{contract_id}/confirm-review",
+        headers=emp1_h,
+        json={"action": "confirm", "confirm_salary": True},
+    )
+    assert r_emp_ok.status_code == 200
+    assert r_emp_ok.json()["status"] == "waiting_other_party"
+
+    # Dept Manager of dept1 confirms -> automatically forwarded to Director
+    r_mgr_ok = client.post(
+        f"/api/contracts/{contract_id}/confirm-review",
+        headers=mgr1_h,
+        json={"action": "confirm", "confirm_salary": True},
+    )
+    assert r_mgr_ok.status_code == 200
+    assert r_mgr_ok.json()["status"] == "forwarded_to_director"
+
+    # Director approves final step -> contract becomes active for Employee to receive & sign
+    r_approve = client.post(f"/api/approvals/{approval_id}/decide", headers=dir_h, json={"decision": "approved"})
     assert r_approve.status_code == 200
     assert r_approve.json()["status"] == "approved"
+
+    # Requirement 4: Decline sign without reason -> 400; with reason -> 200
+    assert client.post(f"/api/contracts/{contract_id}/decline-sign", headers=emp1_h, json={"reason": "   "}).status_code == 400
+    r_dec = client.post(
+        f"/api/contracts/{contract_id}/decline-sign",
+        headers=emp1_h,
+        json={"reason": "Cần trao đổi thêm về điều khoản phụ cấp"},
+    )
+    assert r_dec.status_code == 200
+    assert r_dec.json()["status"] == "sign_declined"
+
+
+def test_salary_proposal_three_tier_workflow(test_env):
+    """Requirement 2: Trưởng phòng đề xuất lương -> Giám đốc duyệt -> Thả xuống HR đồng ý."""
+    hr_h = test_env["headers_for"](test_env["u_hr"])
+    mgr1_h = test_env["headers_for"](test_env["u_mgr1"])
+    mgr2_h = test_env["headers_for"](test_env["u_mgr2"])
+    dir_h = test_env["headers_for"](test_env["u_dir"])
+    emp1_id = test_env["emp1_id"]
+
+    # Dept Manager of dept2 cannot propose salary for dept1 employee
+    assert client.post(
+        "/api/movements/salary-proposal",
+        headers=mgr2_h,
+        json={
+            "employee_id": emp1_id,
+            "proposed_salary": 22000000,
+            "effective_date": (date.today() + timedelta(days=5)).isoformat(),
+            "reason": "Tăng lương vượt KPI",
+        },
+    ).status_code == 403
+
+    # Step 1: Dept Manager of dept1 proposes salary -> routed to Director
+    r_prop = client.post(
+        "/api/movements/salary-proposal",
+        headers=mgr1_h,
+        json={
+            "employee_id": emp1_id,
+            "proposed_salary": 22000000,
+            "effective_date": (date.today() + timedelta(days=5)).isoformat(),
+            "new_level_name": "Senior",
+            "reason": "Hoàn thành xuất sắc KPI Quý",
+        },
+    )
+    assert r_prop.status_code == 200
+    req_id = r_prop.json()["approval_request_id"]
+    assert r_prop.json()["required_approver_role"] == "director"
+
+    # HR cannot approve before Director approves
+    assert client.post(f"/api/approvals/{req_id}/decide", headers=hr_h, json={"decision": "approved"}).status_code == 403
+
+    # Step 2: Director approves -> forwarded down to HR
+    r_dir = client.post(f"/api/approvals/{req_id}/decide", headers=dir_h, json={"decision": "approved"})
+    assert r_dir.status_code == 200
+    assert r_dir.json()["status"] == "forwarded_to_hr"
+    assert r_dir.json()["next_approver_role"] == "hr_admin"
+
+    # Step 3: HR confirms -> finalized & addendum issued
+    r_hr = client.post(f"/api/approvals/{req_id}/decide", headers=hr_h, json={"decision": "approved"})
+    assert r_hr.status_code == 200
+    assert r_hr.json()["status"] == "approved"
+
+
+def test_legal_rulebook_preserves_old_history_immutably(test_env):
+    """Requirement 3: Thay đổi bộ luật khi đồng ý phải lưu lại hết vết cũ, không được xóa."""
+    hr_h = test_env["headers_for"](test_env["u_hr"])
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            INSERT INTO legal_change_proposals (
+                source_code, detected_title, affected_article,
+                current_rule_summary, proposed_new_rule, ai_analysis, severity, status
+            )
+            VALUES (%s, %s, %s, %s, %s, %s, 'high', 'pending')
+            RETURNING id
+            """,
+            (
+                "TEST/2026/ND-CP",
+                "Nghị định kiểm thử lưu vết bộ luật",
+                "Điều 26 - Kiểm thử lưu vết",
+                "Quy tắc cũ: Mức sàn cũ 4.680.000 VNĐ",
+                "Quy tắc mới: Mức sàn mới 4.960.000 VNĐ",
+                "Phân tích AI kiểm thử",
+            ),
+        )
+        prop_id = str(cur.fetchone()["id"])
+        conn.commit()
+
+    r_apply = client.post(
+        "/api/legal/watchdog/apply-proposal",
+        headers=hr_h,
+        json={"proposal_id": prop_id, "action": "apply"},
+    )
+    assert r_apply.status_code == 200
+    rev_id = r_apply.json()["revision_id"]
+
+    # Verify status API returns preserved revision with BOTH old and new rule text
+    r_status = client.get("/api/legal/watchdog/status", headers=hr_h)
+    assert r_status.status_code == 200
+    revs = r_status.json()["revisions"]
+    matched = next((x for x in revs if str(x["id"]) == rev_id), None)
+    assert matched is not None
+    assert "4.680.000" in matched["previous_rule_text"]
+    assert "4.960.000" in matched["new_rule_text"]
+
+    # Verify DB trigger blocks deleting the preserved revision!
+    with get_conn() as conn, conn.cursor() as cur:
+        with pytest.raises(Exception):
+            cur.execute("DELETE FROM legal_rulebook_revisions WHERE id = %s", (rev_id,))
+        conn.rollback()
+        # Clean up test proposal only (revisions remain immutable by design)
+        cur.execute("DELETE FROM legal_change_proposals WHERE id = %s", (prop_id,))
+        conn.commit()
 
 
 def test_magic_link_onboarding_flow(test_env):

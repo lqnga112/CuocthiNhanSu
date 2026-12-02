@@ -1,10 +1,19 @@
+from contextlib import asynccontextmanager
 from fastapi import FastAPI, Request
 from fastapi.responses import JSONResponse
 from fastapi.middleware.cors import CORSMiddleware
 from app.config import settings
+from app.db import ensure_v7_schema
 from app.routers import approvals, auth, contracts, copilot, legal_watchdog, movements, offboarding, onboarding
 
-app = FastAPI(title="TalentFlow AI — Production API (V5)", version="5.0.0")
+
+@asynccontextmanager
+async def lifespan(_app: FastAPI):
+    ensure_v7_schema()
+    yield
+
+
+app = FastAPI(title="TalentFlow AI — Production API (V5)", version="5.0.0", lifespan=lifespan)
 
 origins = [o.strip() for o in settings.allowed_origins.split(",") if o.strip()]
 if settings.frontend_url and settings.frontend_url not in origins:

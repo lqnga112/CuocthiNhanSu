@@ -1,6 +1,6 @@
 "use client";
 
-import { CheckCircle2, FileDown, PenTool, Printer, X } from "lucide-react";
+import { CheckCircle2, FileDown, PenTool, Printer, X, XCircle } from "lucide-react";
 import { numberToVietnameseWords } from "@/lib/labels";
 
 export interface A4ContractPreviewData {
@@ -19,12 +19,17 @@ export interface A4ContractPreviewData {
   signature_data_url?: string | null;
   signature_hash?: string | null;
   signer_ip?: string | null;
+  sign_declined_at?: string | null;
+  sign_decline_reason?: string | null;
+  sign_declined_by_name?: string | null;
 }
 
 interface ContractDocumentSheetProps {
   data: A4ContractPreviewData;
   canSign?: boolean;
   onSignClick?: () => void;
+  canDecline?: boolean;
+  onDeclineClick?: () => void;
   embedded?: boolean;
 }
 
@@ -33,6 +38,8 @@ export function ContractDocumentSheet({
   data,
   canSign = false,
   onSignClick,
+  canDecline = false,
+  onDeclineClick,
   embedded = false,
 }: ContractDocumentSheetProps) {
   const isAddendum = data.contract_code.startsWith("PL-");
@@ -171,14 +178,31 @@ export function ContractDocumentSheet({
           <div className="h-24 flex items-center justify-center">
             {data.signature_data_url ? (
               <img src={data.signature_data_url} alt="Chữ ký NLĐ" className="max-h-20 object-contain" />
-            ) : canSign && onSignClick ? (
-              <button
-                type="button"
-                onClick={onSignClick}
-                className="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg cursor-pointer transition shadow-xs"
-              >
-                <PenTool className="w-3.5 h-3.5" /> Ký Hợp đồng Điện tử ngay
-              </button>
+            ) : data.sign_declined_at ? (
+              <span className="inline-flex items-center gap-1 text-xs font-bold text-red-700 bg-red-50 border border-red-200 px-3 py-1.5 rounded-lg">
+                <XCircle className="w-3.5 h-3.5" /> Đã từ chối ký
+              </span>
+            ) : (canSign && onSignClick) || (canDecline && onDeclineClick) ? (
+              <div className="flex flex-wrap items-center justify-center gap-2">
+                {canSign && onSignClick && (
+                  <button
+                    type="button"
+                    onClick={onSignClick}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 rounded-lg cursor-pointer transition shadow-xs"
+                  >
+                    <PenTool className="w-3.5 h-3.5" /> Ký Hợp đồng Điện tử
+                  </button>
+                )}
+                {canDecline && onDeclineClick && (
+                  <button
+                    type="button"
+                    onClick={onDeclineClick}
+                    className="inline-flex items-center gap-1.5 text-xs font-semibold bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 px-3 py-2 rounded-lg cursor-pointer transition"
+                  >
+                    <XCircle className="w-3.5 h-3.5" /> Từ chối ký
+                  </button>
+                )}
+              </div>
             ) : (
               <span className="text-xs text-slate-400 italic">Chờ người lao động ký điện tử</span>
             )}
@@ -197,6 +221,14 @@ export function ContractDocumentSheet({
               <code className="font-mono">{data.signature_hash}</code>
             </span>
           </div>
+        ) : data.sign_declined_at ? (
+          <div className="flex items-center gap-1.5 text-red-700 font-medium">
+            <XCircle className="w-3.5 h-3.5 shrink-0" />
+            <span>
+              Từ chối ký lúc {new Date(data.sign_declined_at).toLocaleString("vi-VN")}
+              {data.sign_declined_by_name ? ` bởi ${data.sign_declined_by_name}` : ""} • Lý do: <b>{data.sign_decline_reason}</b>
+            </span>
+          </div>
         ) : (
           <span>Trạng thái chứng thực: Đã đóng dấu Công ty GTS Việt Nam • Chờ Người lao động ký xác nhận điện tử.</span>
         )}
@@ -211,6 +243,8 @@ interface ContractPreviewModalProps {
   onDownloadDocx: (includeSignatures: boolean) => Promise<void>;
   canSign?: boolean;
   onSignClick?: () => void;
+  canDecline?: boolean;
+  onDeclineClick?: () => void;
 }
 
 export default function ContractPreviewModal({
@@ -219,6 +253,8 @@ export default function ContractPreviewModal({
   onDownloadDocx,
   canSign = false,
   onSignClick,
+  canDecline = false,
+  onDeclineClick,
 }: ContractPreviewModalProps) {
   return (
     <div
@@ -263,7 +299,13 @@ export default function ContractPreviewModal({
         </div>
 
         {/* A4 Document Sheet */}
-        <ContractDocumentSheet data={data} canSign={canSign} onSignClick={onSignClick} />
+        <ContractDocumentSheet
+          data={data}
+          canSign={canSign}
+          onSignClick={onSignClick}
+          canDecline={canDecline}
+          onDeclineClick={onDeclineClick}
+        />
       </div>
     </div>
   );

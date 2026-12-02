@@ -1,5 +1,7 @@
+from email.header import Header
 from email.mime.multipart import MIMEMultipart
 from email.mime.text import MIMEText
+from email.utils import formataddr
 import smtplib
 import httpx
 from app.config import settings
@@ -15,16 +17,23 @@ def send_system_email(to_email: str, subject: str, html_body: str) -> dict[str, 
     if settings.smtp_user and settings.smtp_password:
         try:
             msg = MIMEMultipart("alternative")
-            msg["Subject"] = subject
-            msg["From"] = f"{settings.smtp_from_name} <{settings.smtp_user}>"
+            msg["Subject"] = str(Header(subject, "utf-8"))
+            msg["From"] = formataddr((str(Header(settings.smtp_from_name, "utf-8")), settings.smtp_user))
             msg["To"] = to_email
             msg.attach(MIMEText(html_body, "html", "utf-8"))
 
-            with smtplib.SMTP(settings.smtp_host, settings.smtp_port, timeout=12) as server:
-                server.ehlo()
-                server.starttls()
-                server.login(settings.smtp_user, settings.smtp_password)
-                server.sendmail(settings.smtp_user, [to_email], msg.as_string())
+            if settings.smtp_port == 465:
+                with smtplib.SMTP_SSL(settings.smtp_host, settings.smtp_port, local_hostname="localhost", timeout=15) as server:
+                    server.ehlo("localhost")
+                    server.login(settings.smtp_user, settings.smtp_password)
+                    server.sendmail(settings.smtp_user, [to_email], msg.as_string())
+            else:
+                with smtplib.SMTP(settings.smtp_host, settings.smtp_port, local_hostname="localhost", timeout=15) as server:
+                    server.ehlo("localhost")
+                    server.starttls()
+                    server.ehlo("localhost")
+                    server.login(settings.smtp_user, settings.smtp_password)
+                    server.sendmail(settings.smtp_user, [to_email], msg.as_string())
             return {"sent": True, "provider": "smtp", "note": f"Đã gửi email trực tiếp tới {to_email} qua máy chủ SMTP."}
         except Exception as exc:
             return {"sent": False, "provider": "smtp", "note": f"Không gửi được qua SMTP ({exc}). Vui lòng sao chép liên kết thủ công."}

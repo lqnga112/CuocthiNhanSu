@@ -1,4 +1,4 @@
-from datetime import date, timedelta
+from datetime import date, datetime, timedelta, timezone
 import hashlib
 import json
 from typing import Any
@@ -34,6 +34,29 @@ class ContractCreateRequest(BaseModel):
     valid_from: date
     valid_to: date | None = None
     is_foreign_or_elderly_exception: bool = False
+    reason: str
+    confirmation_hours: int | None = None
+
+
+class ContractReviewRequest(BaseModel):
+    action: str  # confirm | feedback
+    confirm_salary: bool = False
+    feedback_note: str | None = None
+
+
+class ContractReviseRequest(BaseModel):
+    contract_type: str
+    position_id: str
+    salary: float
+    base_salary_reference: float | None = None
+    valid_from: date
+    valid_to: date | None = None
+    is_foreign_or_elderly_exception: bool = False
+    reason: str
+    confirmation_hours: int | None = None
+
+
+class DeclineSignRequest(BaseModel):
     reason: str
 
 
@@ -79,12 +102,20 @@ def get_employee_detail(employee_id: str, user: dict[str, Any] = Depends(get_cur
 
         cur.execute(
             """
-            SELECT c.*, p.title AS position_title, p.required_education_level, e.national_id AS unmasked_national_id
+            SELECT c.*, p.title AS position_title, p.required_education_level, e.national_id AS unmasked_national_id,
+                   u_mgr.full_name AS manager_confirmed_by_name,
+                   u_fb.full_name AS feedback_by_name,
+                   u_fb.role AS feedback_by_role,
+                   u_dec.full_name AS sign_declined_by_name,
+                   u_dec.role AS sign_declined_by_role
             FROM contracts c
             JOIN positions p ON p.id = c.position_id
             JOIN employees e ON e.id = c.employee_id
+            LEFT JOIN users u_mgr ON u_mgr.id = c.manager_confirmed_by
+            LEFT JOIN users u_fb ON u_fb.id = c.feedback_by
+            LEFT JOIN users u_dec ON u_dec.id = c.sign_declined_by
             WHERE c.employee_id = %s AND c.superseded_at IS NULL
-            ORDER BY c.valid_from DESC
+            ORDER BY c.valid_from DESC, c.recorded_at DESC
             """,
             (employee_id,),
         )
@@ -245,13 +276,21 @@ def run_contract_audit(body: ContractCreateRequest, user: dict[str, Any] = Depen
             (body.employee_id,),
         )
         history = cur.fetchall()
-        prior_probation = sum(1 for h in history if h["contract_type"] == "probation" and str(h["position_id"]) == body.position_id)
+        prior_probation = sum(
+            1
+            for h in history
+            if h["contract_type"] == "probation"
+            and str(h["position_id"]) == body.position_id
+            and h.get("status") in ("active", "expired")
+        )
         prior_fixed = sum(
             1
             for h in history
-            if h["contract_type"] == "fixed_term" and not str(h.get("contract_code") or "").startswith("PL-")
+            if h["contract_type"] == "fixed_term"
+            and not str(h.get("contract_code") or "").startswith("PL-")
+            and h.get("status") in ("active", "expired")
         )
-        prev_contract = history[0] if history else None
+        prev_contract = next((h for h in history if h.get("status") in ("active", "expired")), history[0] if history else None)
 
         audit = audit_contract_rules(
             contract_type=body.contract_type,
@@ -291,58 +330,552 @@ def create_contract_request(body: ContractCreateRequest, user: dict[str, Any] = 
         if not period:
             raise HTTPException(status_code=400, detail="Nhân sự không có đợt làm việc đang hoạt động")
 
-        cur.execute("SELECT value FROM system_configs WHERE key = 'salary_increase_threshold_pct'")
-        cfg = cur.fetchone()
-        threshold = float(cfg["value"]) if cfg else 15.0
+        cur.execute("SELECT id, employee_code, full_name, department_id FROM employees WHERE id = %s", (body.employee_id,))
+        emp_info = cur.fetchone()
+        if not emp_info:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hồ sơ nhân sự")
 
-        inc_pct = float(audit_bundle["diff"].get("salary_increase_pct", 0.0))
-        required_role = "director" if inc_pct > threshold else "dept_manager"
+        cur.execute("SELECT value FROM system_configs WHERE key = 'contract_confirmation_hours'")
+        cfg_hrs = cur.fetchone()
+        default_hrs = int(float(cfg_hrs["value"])) if cfg_hrs else 48
+        conf_hours = max(4, min(int(body.confirmation_hours or default_hrs), 168))
+        deadline = datetime.now(timezone.utc) + timedelta(hours=conf_hours)
 
         cur.execute("SELECT COUNT(*) AS cnt FROM contracts")
-        cnt = int(cur.fetchone()["cnt"]) + 1
-        contract_code = f"HD-{cnt:04d}"
+        seq = int(cur.fetchone()["cnt"]) + 1
+        while True:
+            contract_code = f"HD-{seq:04d}"
+            cur.execute("SELECT 1 FROM contracts WHERE contract_code = %s", (contract_code,))
+            if not cur.fetchone():
+                break
+            seq += 1
 
+        # Luồng mới: Bắn về cho Nhân sự và Trưởng phòng xác nhận thông tin & mức lương trước, sau đó tự động trình Giám đốc
         cur.execute(
             """
             INSERT INTO contracts (
                 employee_id, period_id, contract_code, contract_type, position_id,
                 salary, base_salary_reference, valid_from, valid_to,
-                is_foreign_or_elderly_exception, status, reason, created_by
+                is_foreign_or_elderly_exception, status, reason, created_by, confirmation_deadline
             )
-            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_approval',%s,%s)
+            VALUES (%s,%s,%s,%s,%s,%s,%s,%s,%s,%s,'pending_review',%s,%s,%s)
             RETURNING id
             """,
             (
                 body.employee_id, period["id"], contract_code, body.contract_type, body.position_id,
                 body.salary, body.base_salary_reference, body.valid_from, body.valid_to,
-                body.is_foreign_or_elderly_exception, body.reason, user["sub"],
+                body.is_foreign_or_elderly_exception, body.reason, user["sub"], deadline,
             ),
         )
         contract = cur.fetchone()
 
-        import json
+        payload_data = {
+            "contract_code": contract_code,
+            "contract_type": body.contract_type,
+            "position_id": body.position_id,
+            "salary": body.salary,
+            "base_salary_reference": body.base_salary_reference,
+            "valid_from": body.valid_from.isoformat(),
+            "valid_to": body.valid_to.isoformat() if body.valid_to else None,
+            "reason": body.reason,
+            "confirmation_hours": conf_hours,
+            "confirmation_deadline": deadline.isoformat(),
+        }
         cur.execute(
             """
             INSERT INTO approval_requests (
                 request_type, target_employee_id, target_entity_id,
                 payload_json, diff_summary_json, legal_warnings_json,
-                required_approver_role, created_by
+                required_approver_role, workflow_stage, confirmation_deadline, created_by
             )
-            VALUES ('contract_new', %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, %s, %s)
+            VALUES ('contract_new', %s, %s, %s::jsonb, %s::jsonb, %s::jsonb, 'emp_and_manager', 'emp_mgr_confirm', %s, %s)
             RETURNING id
             """,
             (
                 body.employee_id, contract["id"],
-                json.dumps({"contract_code": contract_code, "contract_type": body.contract_type, "salary": body.salary, "reason": body.reason}, ensure_ascii=False, default=str),
+                json.dumps(payload_data, ensure_ascii=False, default=str),
                 json.dumps(audit_bundle["diff"], ensure_ascii=False, default=str),
                 json.dumps(audit_bundle["audit"], ensure_ascii=False, default=str),
-                required_role, user["sub"],
+                deadline, user["sub"],
             ),
         )
         req = cur.fetchone()
-        write_audit_log(cur, user["sub"], user["role"], "CREATE_CONTRACT_REQUEST", "contract", str(contract["id"]), {"contract_code": contract_code, "required_role": required_role})
+
+        deadline_str = deadline.astimezone(timezone(timedelta(hours=7))).strftime("%H:%M %d/%m/%Y")
+        salary_str = f"{int(body.salary):,} VNĐ".replace(",", ".")
+
+        # 1. Bắn thông báo cho Nhân sự xác nhận thông tin & mức lương
+        cur.execute("SELECT id FROM users WHERE employee_id = %s AND COALESCE(is_active, TRUE) = TRUE", (body.employee_id,))
+        for emp_u in cur.fetchall():
+            cur.execute(
+                "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                (
+                    emp_u["id"],
+                    f"Cần xác nhận hợp đồng {contract_code} (Hạn: {deadline_str})",
+                    f"Phòng Nhân sự vừa soạn hợp đồng {contract_code} với mức lương {salary_str}. Vui lòng kiểm tra thông tin, xác nhận mức lương hoặc gửi phản hồi ngược nếu có sai sót trước {deadline_str}.",
+                ),
+            )
+
+        # 2. Bắn thông báo cho Trưởng phòng xác nhận trước khi gửi Giám đốc
+        cur.execute(
+            "SELECT id FROM users WHERE role = 'dept_manager' AND department_id = %s AND COALESCE(is_active, TRUE) = TRUE",
+            (emp_info["department_id"],),
+        )
+        for mgr_u in cur.fetchall():
+            cur.execute(
+                "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                (
+                    mgr_u["id"],
+                    f"Trưởng phòng xác nhận HĐ {contract_code} — {emp_info['employee_code']}",
+                    f"Hợp đồng {contract_code} của {emp_info['full_name']} (Lương: {salary_str}) cần Trưởng phòng xác nhận cùng nhân sự trước {deadline_str} để trình Ban Giám đốc phê duyệt.",
+                ),
+            )
+
+        write_audit_log(
+            cur, user["sub"], user["role"], "CREATE_CONTRACT_REQUEST", "contract", str(contract["id"]),
+            {"contract_code": contract_code, "required_role": "emp_and_manager", "confirmation_hours": conf_hours, "salary": body.salary},
+        )
         conn.commit()
-        return {"contract_id": str(contract["id"]), "approval_request_id": str(req["id"]), "required_approver_role": required_role}
+        return {
+            "contract_id": str(contract["id"]),
+            "approval_request_id": str(req["id"]),
+            "required_approver_role": "emp_and_manager",
+            "workflow_stage": "emp_mgr_confirm",
+            "confirmation_deadline": deadline.isoformat(),
+        }
+
+
+@router.post("/contracts/{contract_id}/confirm-review")
+def confirm_or_feedback_contract(
+    contract_id: str,
+    body: ContractReviewRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+):
+    """
+    Bước 1 quy trình Hợp đồng:
+    - Nhân sự (employee) và Trưởng phòng (dept_manager) kiểm tra thông tin & xác nhận mức lương trước thời hạn.
+    - Nếu sai thông tin: gửi feedback ngược về HR (status = 'feedback_requested').
+    - Khi CẢ Nhân sự và Trưởng phòng đã xác nhận: tự động chuyển lên Ban Giám đốc phê duyệt cuối.
+    """
+    if body.action not in ("confirm", "feedback"):
+        raise HTTPException(status_code=400, detail="action phải là 'confirm' hoặc 'feedback'.")
+    if body.action == "feedback" and not (body.feedback_note or "").strip():
+        raise HTTPException(status_code=400, detail="Vui lòng nhập nội dung phản hồi / thông tin bị sai để gửi ngược về HR.")
+    if body.action == "confirm" and not body.confirm_salary:
+        raise HTTPException(status_code=400, detail="Bắt buộc tích chọn Xác nhận mức lương trước khi đồng ý thông tin hợp đồng.")
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.*, e.employee_code, e.full_name, e.department_id
+            FROM contracts c
+            JOIN employees e ON e.id = c.employee_id
+            WHERE c.id = %s FOR UPDATE OF c
+            """,
+            (contract_id,),
+        )
+        c = cur.fetchone()
+        if not c:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hợp đồng.")
+        if c["status"] not in ("pending_review", "feedback_requested"):
+            raise HTTPException(status_code=400, detail="Hợp đồng không còn ở giai đoạn chờ Nhân sự & Trưởng phòng xác nhận.")
+
+        is_target_emp = bool(user.get("employee_id") and str(c["employee_id"]) == str(user.get("employee_id")))
+        is_dept_mgr = user["role"] == "dept_manager" and str(c["department_id"]) == str(user.get("department_id")) and not is_target_emp
+
+        if not is_target_emp and not is_dept_mgr:
+            raise HTTPException(status_code=403, detail="Chỉ chính Nhân sự đứng tên hợp đồng hoặc Trưởng phòng trực tiếp mới được xác nhận/phản hồi bước này.")
+
+        cur.execute(
+            """
+            SELECT id, created_by FROM approval_requests
+            WHERE target_entity_id = %s AND request_type IN ('contract_new', 'contract_renew')
+            ORDER BY created_at DESC LIMIT 1
+            """,
+            (contract_id,),
+        )
+        ar = cur.fetchone()
+
+        # Trường hợp 1: Gửi feedback ngược khi sai thông tin
+        if body.action == "feedback":
+            note = (body.feedback_note or "").strip()
+            cur.execute(
+                """
+                UPDATE contracts
+                SET status = 'feedback_requested',
+                    feedback_note = %s,
+                    feedback_by = %s,
+                    feedback_at = NOW()
+                WHERE id = %s
+                """,
+                (note, user["sub"], contract_id),
+            )
+            if ar:
+                cur.execute(
+                    """
+                    UPDATE approval_requests
+                    SET status = 'feedback_requested',
+                        workflow_stage = 'feedback_requested',
+                        feedback_note = %s,
+                        feedback_by = %s,
+                        feedback_at = NOW()
+                    WHERE id = %s
+                    """,
+                    (note, user["sub"], ar["id"]),
+                )
+
+            sender_label = "Nhân sự" if is_target_emp else "Trưởng phòng"
+            cur.execute("SELECT id FROM users WHERE role = 'hr_admin' AND COALESCE(is_active, TRUE) = TRUE")
+            for hr_u in cur.fetchall():
+                cur.execute(
+                    "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                    (
+                        hr_u["id"],
+                        f"Phản hồi sai thông tin HĐ {c['contract_code']} ({sender_label})",
+                        f"{user['full_name']} ({sender_label}) báo sai thông tin hợp đồng {c['contract_code']} của {c['full_name']}: \"{note}\". Vui lòng chỉnh sửa và gửi lại.",
+                    ),
+                )
+
+            write_audit_log(
+                cur, user["sub"], user["role"], "CONTRACT_FEEDBACK_REQUESTED", "contract", contract_id,
+                {"contract_code": c["contract_code"], "employee_code": c["employee_code"], "reason": note},
+            )
+            conn.commit()
+            return {
+                "status": "feedback_requested",
+                "message": "Đã gửi phản hồi sai thông tin ngược về Phòng Nhân sự (HR) để điều chỉnh.",
+            }
+
+        # Trường hợp 2: Xác nhận thông tin & mức lương
+        if c.get("confirmation_deadline") and datetime.now(timezone.utc) > c["confirmation_deadline"]:
+            raise HTTPException(
+                status_code=400,
+                detail="Đã quá thời hạn xác nhận hợp đồng. Vui lòng gửi phản hồi ngược hoặc liên hệ HR gia hạn thời gian xác nhận.",
+            )
+
+        emp_confirmed = c["employee_confirmed_at"] is not None
+        mgr_confirmed = c["manager_confirmed_at"] is not None
+
+        if is_target_emp:
+            cur.execute(
+                "UPDATE contracts SET employee_confirmed_at = NOW(), employee_salary_confirmed = TRUE WHERE id = %s",
+                (contract_id,),
+            )
+            if ar:
+                cur.execute(
+                    "UPDATE approval_requests SET employee_confirmed_at = NOW(), employee_salary_confirmed = TRUE WHERE id = %s",
+                    (ar["id"],),
+                )
+            emp_confirmed = True
+            write_audit_log(
+                cur, user["sub"], user["role"], "EMPLOYEE_CONFIRM_CONTRACT", "contract", contract_id,
+                {"contract_code": c["contract_code"], "employee_code": c["employee_code"], "salary": float(c["salary"]), "note": "Nhân sự đã xác nhận thông tin & mức lương"},
+            )
+        elif is_dept_mgr:
+            cur.execute(
+                "UPDATE contracts SET manager_confirmed_by = %s, manager_confirmed_at = NOW() WHERE id = %s",
+                (user["sub"], contract_id),
+            )
+            if ar:
+                cur.execute(
+                    "UPDATE approval_requests SET manager_confirmed_by = %s, manager_confirmed_at = NOW() WHERE id = %s",
+                    (user["sub"], ar["id"]),
+                )
+            mgr_confirmed = True
+            write_audit_log(
+                cur, user["sub"], user["role"], "MANAGER_CONFIRM_CONTRACT", "contract", contract_id,
+                {"contract_code": c["contract_code"], "employee_code": c["employee_code"], "salary": float(c["salary"]), "note": "Trưởng phòng đã xác nhận thông tin & mức lương"},
+            )
+
+        # Kiểm tra xem phòng ban có Trưởng phòng khác nhân sự không; nếu nhân sự là trưởng phòng hoặc phòng chưa có trưởng phòng thì chỉ cần nhân sự xác nhận
+        cur.execute(
+            """
+            SELECT COUNT(*) AS cnt FROM users
+            WHERE role = 'dept_manager'
+              AND department_id = %s
+              AND COALESCE(is_active, TRUE) = TRUE
+              AND (employee_id IS NULL OR employee_id <> %s)
+            """,
+            (c["department_id"], c["employee_id"]),
+        )
+        has_other_mgr = int(cur.fetchone()["cnt"]) > 0
+        ready_for_director = emp_confirmed and (mgr_confirmed or not has_other_mgr)
+
+        if ready_for_director:
+            cur.execute("UPDATE contracts SET status = 'pending_approval' WHERE id = %s", (contract_id,))
+            if ar:
+                cur.execute(
+                    """
+                    UPDATE approval_requests
+                    SET status = 'pending',
+                        workflow_stage = 'director_approval',
+                        required_approver_role = 'director'
+                    WHERE id = %s
+                    """,
+                    (ar["id"],),
+                )
+            cur.execute("SELECT id FROM users WHERE role = 'director' AND COALESCE(is_active, TRUE) = TRUE")
+            for dir_u in cur.fetchall():
+                cur.execute(
+                    "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                    (
+                        dir_u["id"],
+                        f"Trình Giám đốc duyệt HĐ {c['contract_code']} — {c['employee_code']}",
+                        f"Hợp đồng {c['contract_code']} của {c['full_name']} đã được Nhân sự & Trưởng phòng xác nhận thông tin và mức lương. Chờ Ban Giám đốc phê duyệt cuối.",
+                    ),
+                )
+            conn.commit()
+            return {
+                "status": "forwarded_to_director",
+                "employee_confirmed": emp_confirmed,
+                "manager_confirmed": mgr_confirmed,
+                "message": "Đã xác nhận thông tin & mức lương! Hợp đồng đã tự động chuyển lên Ban Giám đốc phê duyệt.",
+            }
+
+        conn.commit()
+        waiting_who = "Trưởng phòng" if is_target_emp else "Nhân sự"
+        return {
+            "status": "waiting_other_party",
+            "employee_confirmed": emp_confirmed,
+            "manager_confirmed": mgr_confirmed,
+            "message": f"Đã ghi nhận xác nhận thông tin & mức lương. Hệ thống đang chờ {waiting_who} xác nhận nốt trước khi trình Ban Giám đốc.",
+        }
+
+
+@router.patch("/contracts/{contract_id}/revise")
+def revise_contract_after_feedback(
+    contract_id: str,
+    body: ContractReviseRequest,
+    user: dict[str, Any] = Depends(require_roles("hr_admin")),
+):
+    """HR chỉnh sửa hợp đồng sau khi nhận phản hồi ngược từ Nhân sự / Trưởng phòng và gửi lại vòng xác nhận."""
+    if not body.reason.strip():
+        raise HTTPException(status_code=400, detail="Bắt buộc nhập lý do / ghi chú điều chỉnh hợp đồng.")
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.*, e.employee_code, e.full_name, e.department_id
+            FROM contracts c
+            JOIN employees e ON e.id = c.employee_id
+            WHERE c.id = %s FOR UPDATE OF c
+            """,
+            (contract_id,),
+        )
+        c = cur.fetchone()
+        if not c:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hợp đồng.")
+        if c["status"] not in ("feedback_requested", "pending_review"):
+            raise HTTPException(status_code=400, detail="Chỉ được chỉnh sửa hợp đồng đang chờ phản hồi hoặc đang trong vòng xác nhận.")
+
+        audit_req = ContractCreateRequest(
+            employee_id=str(c["employee_id"]),
+            contract_type=body.contract_type,
+            position_id=body.position_id,
+            salary=body.salary,
+            base_salary_reference=body.base_salary_reference,
+            valid_from=body.valid_from,
+            valid_to=body.valid_to,
+            is_foreign_or_elderly_exception=body.is_foreign_or_elderly_exception,
+            reason=body.reason,
+        )
+        audit_bundle = run_contract_audit(audit_req, user)
+        if not audit_bundle["audit"]["is_compliant"]:
+            raise HTTPException(status_code=400, detail={"message": "Hợp đồng sau điều chỉnh vi phạm BLLĐ 2019", "violations": audit_bundle["audit"]["violations"]})
+
+        cur.execute("SELECT value FROM system_configs WHERE key = 'contract_confirmation_hours'")
+        cfg_hrs = cur.fetchone()
+        default_hrs = int(float(cfg_hrs["value"])) if cfg_hrs else 48
+        conf_hours = max(4, min(int(body.confirmation_hours or default_hrs), 168))
+        deadline = datetime.now(timezone.utc) + timedelta(hours=conf_hours)
+
+        cur.execute(
+            """
+            UPDATE contracts
+            SET contract_type = %s,
+                position_id = %s,
+                salary = %s,
+                base_salary_reference = %s,
+                valid_from = %s,
+                valid_to = %s,
+                is_foreign_or_elderly_exception = %s,
+                reason = %s,
+                status = 'pending_review',
+                confirmation_deadline = %s,
+                employee_confirmed_at = NULL,
+                employee_salary_confirmed = FALSE,
+                manager_confirmed_by = NULL,
+                manager_confirmed_at = NULL,
+                feedback_note = NULL,
+                feedback_by = NULL,
+                feedback_at = NULL
+            WHERE id = %s
+            """,
+            (
+                body.contract_type, body.position_id, body.salary, body.base_salary_reference,
+                body.valid_from, body.valid_to, body.is_foreign_or_elderly_exception, body.reason,
+                deadline, contract_id,
+            ),
+        )
+
+        payload_data = {
+            "contract_code": c["contract_code"],
+            "contract_type": body.contract_type,
+            "position_id": body.position_id,
+            "salary": body.salary,
+            "base_salary_reference": body.base_salary_reference,
+            "valid_from": body.valid_from.isoformat(),
+            "valid_to": body.valid_to.isoformat() if body.valid_to else None,
+            "reason": body.reason,
+            "confirmation_hours": conf_hours,
+            "confirmation_deadline": deadline.isoformat(),
+        }
+        cur.execute(
+            """
+            UPDATE approval_requests
+            SET status = 'pending',
+                workflow_stage = 'emp_mgr_confirm',
+                required_approver_role = 'emp_and_manager',
+                payload_json = %s::jsonb,
+                diff_summary_json = %s::jsonb,
+                legal_warnings_json = %s::jsonb,
+                confirmation_deadline = %s,
+                employee_confirmed_at = NULL,
+                employee_salary_confirmed = FALSE,
+                manager_confirmed_by = NULL,
+                manager_confirmed_at = NULL,
+                feedback_note = NULL,
+                feedback_by = NULL,
+                feedback_at = NULL
+            WHERE target_entity_id = %s AND request_type IN ('contract_new', 'contract_renew')
+            """,
+            (
+                json.dumps(payload_data, ensure_ascii=False, default=str),
+                json.dumps(audit_bundle["diff"], ensure_ascii=False, default=str),
+                json.dumps(audit_bundle["audit"], ensure_ascii=False, default=str),
+                deadline, contract_id,
+            ),
+        )
+
+        deadline_str = deadline.astimezone(timezone(timedelta(hours=7))).strftime("%H:%M %d/%m/%Y")
+        cur.execute("SELECT id FROM users WHERE employee_id = %s AND COALESCE(is_active, TRUE) = TRUE", (c["employee_id"],))
+        for emp_u in cur.fetchall():
+            cur.execute(
+                "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                (emp_u["id"], f"HR đã chỉnh sửa HĐ {c['contract_code']}", f"Phòng Nhân sự đã cập nhật lại hợp đồng {c['contract_code']} theo phản hồi của bạn. Vui lòng kiểm tra và xác nhận lại trước {deadline_str}."),
+            )
+        cur.execute(
+            "SELECT id FROM users WHERE role = 'dept_manager' AND department_id = %s AND COALESCE(is_active, TRUE) = TRUE",
+            (c["department_id"],),
+        )
+        for mgr_u in cur.fetchall():
+            cur.execute(
+                "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                (mgr_u["id"], f"HR đã cập nhật lại HĐ {c['contract_code']}", f"Hợp đồng {c['contract_code']} của {c['full_name']} đã được HR điều chỉnh. Vui lòng xác nhận lại trước {deadline_str}."),
+            )
+
+        write_audit_log(
+            cur, user["sub"], user["role"], "REVISE_CONTRACT_AFTER_FEEDBACK", "contract", contract_id,
+            {"contract_code": c["contract_code"], "salary": body.salary, "reason": body.reason},
+        )
+        conn.commit()
+        return {"status": "pending_review", "confirmation_deadline": deadline.isoformat(), "message": "Đã cập nhật hợp đồng và gửi lại cho Nhân sự & Trưởng phòng xác nhận!"}
+
+
+@router.post("/contracts/{contract_id}/decline-sign")
+def decline_sign_contract(
+    contract_id: str,
+    body: DeclineSignRequest,
+    user: dict[str, Any] = Depends(get_current_user),
+):
+    """
+    Từ chối ký hợp đồng (cho cả Nhân sự và HR) — BẮT BUỘC nhập lý do.
+    """
+    reason = (body.reason or "").strip()
+    if not reason:
+        raise HTTPException(status_code=400, detail="Bắt buộc nhập lý do khi từ chối ký hợp đồng.")
+
+    with get_conn() as conn, conn.cursor() as cur:
+        cur.execute(
+            """
+            SELECT c.id, c.contract_code, c.employee_id, c.status, c.employee_signed_at,
+                   e.employee_code, e.full_name, e.department_id
+            FROM contracts c
+            JOIN employees e ON e.id = c.employee_id
+            WHERE c.id = %s FOR UPDATE OF c
+            """,
+            (contract_id,),
+        )
+        c = cur.fetchone()
+        if not c:
+            raise HTTPException(status_code=404, detail="Không tìm thấy hợp đồng.")
+
+        is_target_emp = bool(user.get("employee_id") and str(c["employee_id"]) == str(user.get("employee_id")))
+        is_hr_or_dir = user["role"] in ("hr_admin", "director")
+        if not is_target_emp and not is_hr_or_dir:
+            raise HTTPException(status_code=403, detail="Chỉ Nhân sự đứng tên hợp đồng, HR hoặc Ban Giám đốc mới có quyền từ chối ký hợp đồng này.")
+        if c["employee_signed_at"] is not None:
+            raise HTTPException(status_code=400, detail="Hợp đồng này đã được ký điện tử hoàn tất, không thể từ chối ký.")
+        if c["status"] in ("terminated", "expired", "sign_declined"):
+            raise HTTPException(status_code=400, detail="Hợp đồng đã đóng hoặc đã bị từ chối ký trước đó.")
+
+        cur.execute(
+            """
+            UPDATE contracts
+            SET status = 'sign_declined',
+                sign_declined_at = NOW(),
+                sign_declined_by = %s,
+                sign_decline_reason = %s
+            WHERE id = %s
+            """,
+            (user["sub"], reason, contract_id),
+        )
+        cur.execute(
+            """
+            UPDATE approval_requests
+            SET status = 'rejected',
+                reject_reason = %s,
+                decided_at = NOW()
+            WHERE target_entity_id = %s AND status IN ('pending', 'feedback_requested')
+            """,
+            (f"[Từ chối ký] {reason}", contract_id),
+        )
+
+        actor_label = "Nhân sự" if is_target_emp else ("Phòng Nhân sự (HR)" if user["role"] == "hr_admin" else "Ban Giám đốc")
+        noti_title = f"Từ chối ký hợp đồng {c['contract_code']}"
+        noti_msg = f"{user['full_name']} ({actor_label}) đã từ chối ký hợp đồng {c['contract_code']} của {c['full_name']}. Lý do: \"{reason}\"."
+
+        # Thông báo tới các bên liên quan
+        cur.execute(
+            """
+            SELECT DISTINCT id FROM users
+            WHERE COALESCE(is_active, TRUE) = TRUE
+              AND id <> %s
+              AND (
+                  role IN ('hr_admin', 'director')
+                  OR employee_id = %s
+                  OR (role = 'dept_manager' AND department_id = %s)
+              )
+            """,
+            (user["sub"], c["employee_id"], c["department_id"]),
+        )
+        for u_row in cur.fetchall():
+            cur.execute(
+                "INSERT INTO notifications (user_id, title, message) VALUES (%s, %s, %s)",
+                (u_row["id"], noti_title, noti_msg),
+            )
+
+        write_audit_log(
+            cur, user["sub"], user["role"], "DECLINE_SIGN_CONTRACT", "contract", contract_id,
+            {"contract_code": c["contract_code"], "employee_code": c["employee_code"], "reason": reason},
+        )
+        conn.commit()
+        return {
+            "status": "sign_declined",
+            "contract_id": contract_id,
+            "reason": reason,
+            "message": "Đã ghi nhận từ chối ký hợp đồng kèm lý do và thông báo đến các bên liên quan.",
+        }
 
 
 class SignContractRequest(BaseModel):

@@ -3,6 +3,7 @@ export const ROLE_LABELS: Record<string, string> = {
   dept_manager: "Trưởng phòng",
   hr_admin: "Chuyên viên Nhân sự (HR)",
   employee: "Nhân viên",
+  emp_and_manager: "Nhân sự & Trưởng phòng xác nhận",
 };
 
 export const STATUS_LABELS: Record<string, string> = {
@@ -10,7 +11,10 @@ export const STATUS_LABELS: Record<string, string> = {
   probation: "Đang thử việc",
   resigned: "Đã nghỉ việc",
   pending: "Chờ phê duyệt",
-  pending_approval: "Chờ phê duyệt",
+  pending_review: "Chờ Nhân sự & Trưởng phòng xác nhận",
+  feedback_requested: "Có phản hồi sai thông tin (Chờ HR sửa)",
+  pending_approval: "Chờ Ban Giám đốc duyệt",
+  sign_declined: "Đã từ chối ký",
   approved: "Đã phê duyệt",
   rejected: "Đã từ chối",
   expired: "Đã hết hạn",
@@ -34,6 +38,7 @@ export const REQUEST_TYPE_LABELS: Record<string, string> = {
   contract_new: "Tạo / Cấp mới Hợp đồng",
   contract_renew: "Gia hạn Hợp đồng",
   movement: "Điều chuyển / Bổ nhiệm",
+  salary_proposal: "Đề xuất điều chỉnh lương (TP → GĐ → HR)",
   retroactive_fix: "Điều chỉnh hồi tố lịch sử",
   offboarding: "Chấm dứt HĐLĐ (Nghỉ việc)",
   rehire: "Tuyển dụng lại",
@@ -82,10 +87,20 @@ export const AUDIT_ACTION_LABELS: Record<string, string> = {
   VIEW_EMPLOYEE_DETAIL: "Tra cứu chi tiết hồ sơ nhân sự",
   UPDATE_EMPLOYEE_INFO: "Cập nhật thông tin hành chính nhân sự",
   CREATE_CONTRACT_REQUEST: "Trình duyệt hợp đồng lao động",
+  EMPLOYEE_CONFIRM_CONTRACT: "Nhân sự xác nhận thông tin & mức lương hợp đồng",
+  MANAGER_CONFIRM_CONTRACT: "Trưởng phòng xác nhận thông tin & mức lương hợp đồng",
+  CONTRACT_FEEDBACK_REQUESTED: "Gửi phản hồi ngược báo sai thông tin hợp đồng",
+  REVISE_CONTRACT_AFTER_FEEDBACK: "HR chỉnh sửa & gửi lại hợp đồng sau phản hồi",
+  DECLINE_SIGN_CONTRACT: "Từ chối ký hợp đồng (có lý do)",
   SIMULATED_ESIGN_CONTRACT: "Nhân viên ký xác nhận hợp đồng điện tử",
   ESIGN_CONTRACT_SHA256: "Ký xác thực hợp đồng điện tử (SHA-256)",
   UPDATE_SYSTEM_CONFIG: "Cập nhật tham số cấu hình hệ thống",
   PROPOSE_MOVEMENT: "Đề xuất điều chuyển / bổ nhiệm",
+  PROPOSE_SALARY_ADJUSTMENT: "Trưởng phòng đề xuất điều chỉnh lương",
+  DIRECTOR_APPROVE_SALARY_PROPOSAL: "Giám đốc duyệt đề xuất lương → chuyển xuống HR",
+  HR_CONFIRM_SALARY_PROPOSAL: "HR đồng ý & ban hành Phụ lục điều chỉnh lương",
+  APPLY_LEGAL_RULE_REVISION: "Áp dụng thay đổi Bộ luật (lưu vết bất biến)",
+  DISMISS_LEGAL_PROPOSAL: "Ghi nhận bỏ qua đề xuất luật (lưu vết bất biến)",
   EVALUATE_PROBATION_PASS: "Đánh giá ĐẠT thử việc & Trình ký HĐ chính thức (Điều 27 K1)",
   EVALUATE_PROBATION_FAIL: "Đánh giá KHÔNG ĐẠT thử việc & Mở bàn giao (Điều 27 K2)",
   EMPLOYEE_RESIGNATION_REQUEST: "Gửi đơn đề xuất xin nghỉ việc",
@@ -108,6 +123,7 @@ export const ENTITY_TYPE_LABELS: Record<string, string> = {
   onboarding_token: "Liên kết tiếp nhận",
   contract: "Hợp đồng lao động",
   approval_request: "Yêu cầu phê duyệt",
+  legal_rulebook: "Bộ luật & Quy chuẩn Pháp lý",
 };
 
 export function formatVND(amount: number | string | null | undefined): string {
@@ -227,10 +243,16 @@ export function formatApprovalPayload(
     items.push({ label: payload.from_position_id ? "Sang vị trí mới" : "Chức danh / Vị trí", value: p ? p.title : "Theo hồ sơ" });
   }
   if (payload.level_name) items.push({ label: "Cấp bậc", value: String(payload.level_name) });
+  if (payload.old_salary !== undefined && Number(payload.old_salary) > 0) {
+    items.push({ label: "Mức lương hiện tại", value: formatVND(payload.old_salary) });
+  }
   if (payload.salary !== undefined) items.push({ label: "Mức lương đề xuất", value: formatVND(payload.salary) });
   if (payload.salary_increase_pct !== undefined && Number(payload.salary_increase_pct) !== 0) {
     const pct = Number(payload.salary_increase_pct);
     items.push({ label: "Tỷ lệ thay đổi lương", value: `${pct > 0 ? "+" : ""}${pct}%` });
+  }
+  if (payload.confirmation_deadline) {
+    items.push({ label: "Hạn xác nhận", value: new Date(payload.confirmation_deadline).toLocaleString("vi-VN") });
   }
   if (payload.valid_from) items.push({ label: "Ngày hiệu lực", value: String(payload.valid_from) });
   if (payload.hire_date) items.push({ label: "Ngày nhận việc lại", value: String(payload.hire_date) });

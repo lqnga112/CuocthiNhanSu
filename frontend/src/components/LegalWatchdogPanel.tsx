@@ -16,7 +16,9 @@ import {
   Sliders,
   Check,
   X,
-  Bot
+  Bot,
+  History,
+  Lock
 } from "lucide-react";
 
 interface LegalSource {
@@ -58,16 +60,36 @@ interface Proposal {
   created_at: string;
 }
 
+interface LegalRevision {
+  id: string;
+  version_number: number;
+  version_label: string;
+  proposal_id: string | null;
+  source_code: string;
+  detected_title: string | null;
+  affected_article: string;
+  previous_rule_text: string;
+  new_rule_text: string;
+  ai_analysis: string | null;
+  action: "applied" | "dismissed";
+  approved_by_name: string | null;
+  approved_by_email: string | null;
+  approved_at: string;
+}
+
 interface WatchdogData {
   is_active: boolean;
   cron_schedule: string;
+  current_rulebook_version?: string;
   total_sources_monitored: number;
   pending_proposals_count: number;
+  total_revisions_preserved?: number;
   last_scanned_at: string | null;
   last_job_status: string;
   sources: LegalSource[];
   recent_jobs: CrawlJob[];
   proposals: Proposal[];
+  revisions?: LegalRevision[];
 }
 
 interface LegalWatchdogPanelProps {
@@ -157,6 +179,8 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
               <span>•</span>
               <span>📚 Theo dõi: <b>{data.total_sources_monitored} Văn bản Quốc gia</b></span>
               <span>•</span>
+              <span>🛡️ Phiên bản Rulebook: <b>{data.current_rulebook_version || "v2.0"}</b> ({data.total_revisions_preserved || 0} bản lưu vết lịch sử)</span>
+              <span>•</span>
               <span>🔍 Quét gần nhất: <b>{data.last_scanned_at ? new Date(data.last_scanned_at).toLocaleString("vi-VN") : "Hôm nay"}</b></span>
             </div>
           </div>
@@ -237,6 +261,79 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
           </div>
         </div>
       )}
+
+      {/* LỊCH SỬ THAY ĐỔI & LƯU VẾT BỘ LUẬT BẤT BIẾN (KHÔNG XÓA VẾT CŨ) */}
+      <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
+        <div className="px-5 py-4 bg-slate-50 border-b border-slate-200 flex flex-wrap items-center justify-between gap-3">
+          <div>
+            <h3 className="font-bold text-slate-900 text-sm flex items-center gap-2">
+              <History className="w-4 h-4 text-indigo-600" /> Lịch sử Thay đổi &amp; Lưu vết Bộ luật (Bất biến — Không xóa vết cũ)
+            </h3>
+            <p className="text-xs text-slate-500">
+              Mọi thay đổi khi được đồng ý áp dụng đều lưu giữ nguyên vẹn toàn bộ quy tắc cũ song song với quy tắc mới theo từng phiên bản (bảo vệ bằng Trigger cấm UPDATE/DELETE).
+            </p>
+          </div>
+          <span className="inline-flex items-center gap-1 text-xs px-3 py-1 rounded-full bg-indigo-100 text-indigo-800 font-semibold">
+            <Lock className="w-3 h-3" /> {(data.revisions || []).length} Phiên bản đã lưu vết
+          </span>
+        </div>
+
+        {(!data.revisions || data.revisions.length === 0) ? (
+          <div className="p-6 text-center text-xs text-slate-500">
+            Chưa có thay đổi bộ luật nào được phê duyệt. Khi HR/Giám đốc đồng ý áp dụng đề xuất thay đổi luật, toàn bộ quy tắc cũ và mới sẽ được lưu vết vĩnh viễn tại đây.
+          </div>
+        ) : (
+          <div className="divide-y divide-slate-100">
+            {data.revisions.map((rev) => (
+              <div key={rev.id} className="p-5 space-y-3 hover:bg-slate-50/60 transition">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <div className="flex items-center gap-2 flex-wrap">
+                    <span className="text-xs font-mono font-extrabold px-2.5 py-0.5 rounded-lg bg-indigo-600 text-white">
+                      {rev.version_label}
+                    </span>
+                    <span className="text-xs font-mono font-bold px-2 py-0.5 rounded bg-blue-100 text-blue-800">
+                      {rev.source_code}
+                    </span>
+                    <span className="text-xs font-bold text-slate-900">{rev.affected_article}</span>
+                    <span
+                      className={`text-[11px] font-bold px-2.5 py-0.5 rounded-full ${
+                        rev.action === "applied"
+                          ? "bg-emerald-100 text-emerald-800"
+                          : "bg-slate-200 text-slate-700"
+                      }`}
+                    >
+                      {rev.action === "applied" ? "Đã áp dụng vào Bộ luật" : "Đã ghi nhận bỏ qua"}
+                    </span>
+                  </div>
+                  <div className="text-[11px] text-slate-500">
+                    Người duyệt: <b className="text-slate-700">{rev.approved_by_name || rev.approved_by_email || "Hệ thống"}</b> •{" "}
+                    {new Date(rev.approved_at).toLocaleString("vi-VN")}
+                  </div>
+                </div>
+
+                {rev.detected_title && (
+                  <div className="text-xs text-slate-600 font-medium">{rev.detected_title}</div>
+                )}
+
+                <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                  <div className="bg-amber-50/70 border border-amber-200 rounded-xl p-3 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-amber-900 flex items-center gap-1">
+                      <Lock className="w-3 h-3" /> Vết quy tắc cũ (Được lưu giữ nguyên vẹn)
+                    </span>
+                    <p className="text-slate-800 leading-relaxed">{rev.previous_rule_text}</p>
+                  </div>
+                  <div className="bg-emerald-50/70 border border-emerald-200 rounded-xl p-3 space-y-1">
+                    <span className="text-[10px] font-bold uppercase tracking-wider text-emerald-900 flex items-center gap-1">
+                      <CheckCircle2 className="w-3 h-3" /> Quy tắc mới sau điều chỉnh ({rev.version_label})
+                    </span>
+                    <p className="text-emerald-950 font-medium leading-relaxed">{rev.new_rule_text}</p>
+                  </div>
+                </div>
+              </div>
+            ))}
+          </div>
+        )}
+      </div>
 
       {/* DANH MỤC VĂN BẢN ĐANG THEO DÕI */}
       <div className="bg-white rounded-2xl border border-slate-200 shadow-sm overflow-hidden">
