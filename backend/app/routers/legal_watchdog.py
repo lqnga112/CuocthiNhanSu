@@ -111,8 +111,8 @@ def apply_proposal(body: ApplyProposalRequest, user: dict[str, Any] = Depends(ge
     NGUYÊN TẮC BẤT BIẾN: Không bao giờ xóa vết quy tắc cũ; mọi thay đổi đều được ghi thành 1 phiên bản mới
     trong bảng legal_rulebook_revisions (có trigger cấm UPDATE/DELETE) kèm snapshot trước & sau.
     """
-    if user["role"] not in ("hr_admin", "director"):
-        raise HTTPException(status_code=403, detail="Chỉ HR Admin hoặc Ban Giám đốc mới có quyền phê duyệt thay đổi quy tắc pháp lý.")
+    if user["role"] != "director":
+        raise HTTPException(status_code=403, detail="Chỉ Giám đốc mới có quyền phê duyệt hoặc bỏ qua thay đổi văn bản pháp luật mới.")
     if body.action not in ("apply", "dismiss"):
         raise HTTPException(status_code=400, detail="action phải là 'apply' hoặc 'dismiss'.")
 

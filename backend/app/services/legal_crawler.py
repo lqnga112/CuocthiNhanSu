@@ -35,38 +35,56 @@ def run_legal_watchdog_crawler(triggered_by: str = "cronjob", user_id: str | Non
 
             cur.execute("UPDATE legal_sources SET last_scanned_at = NOW() WHERE current_status = 'active'")
 
-            # 2. Kiểm tra xem các đề xuất mẫu đã được nạp chưa
-            cur.execute("SELECT COUNT(*) AS c FROM legal_change_proposals WHERE status = 'pending'")
-            pending_count = cur.fetchone()["c"]
+            # 2. Lấy danh sách các văn bản đã duyệt (applied) hoặc đang chờ duyệt (pending) để không hiển thị/tạo trùng lại
+            cur.execute(
+                """
+                SELECT source_code, detected_title, status
+                FROM legal_change_proposals
+                WHERE status IN ('applied', 'pending')
+                """
+            )
+            existing_rows = cur.fetchall()
+            already_applied_keys = {
+                (r["source_code"], r["detected_title"])
+                for r in existing_rows
+                if r["status"] == "applied"
+            }
+            already_pending_keys = {
+                (r["source_code"], r["detected_title"])
+                for r in existing_rows
+                if r["status"] == "pending"
+            }
 
-            changes_found = 0
-            # Nếu chưa có đề xuất nào đang chờ duyệt, sinh đề xuất đối chiếu thông minh
-            if pending_count == 0:
-                for item in MOCK_CRAWL_UPDATES:
-                    cur.execute(
-                        """
-                        INSERT INTO legal_change_proposals (
-                            job_id, source_code, detected_title, detected_source_url,
-                            affected_article, current_rule_summary, proposed_new_rule,
-                            ai_analysis, severity, status
-                        )
-                        VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending')
-                        """,
-                        (
-                            job_id,
-                            item["source_code"],
-                            item["detected_title"],
-                            item["detected_source_url"],
-                            item["affected_article"],
-                            item["current_rule_summary"],
-                            item["proposed_new_rule"],
-                            item["ai_analysis"],
-                            item["severity"],
-                        ),
+            newly_inserted = 0
+            for item in MOCK_CRAWL_UPDATES:
+                key = (item["source_code"], item["detected_title"])
+                # Bỏ qua hoàn toàn các văn bản đã được phê duyệt hoặc đang chờ duyệt
+                if key in already_applied_keys or key in already_pending_keys:
+                    continue
+                cur.execute(
+                    """
+                    INSERT INTO legal_change_proposals (
+                        job_id, source_code, detected_title, detected_source_url,
+                        affected_article, current_rule_summary, proposed_new_rule,
+                        ai_analysis, severity, status
                     )
-                    changes_found += 1
-            else:
-                changes_found = pending_count
+                    VALUES (%s, %s, %s, %s, %s, %s, %s, %s, %s, 'pending')
+                    """,
+                    (
+                        job_id,
+                        item["source_code"],
+                        item["detected_title"],
+                        item["detected_source_url"],
+                        item["affected_article"],
+                        item["current_rule_summary"],
+                        item["proposed_new_rule"],
+                        item["ai_analysis"],
+                        item["severity"],
+                    ),
+                )
+                newly_inserted += 1
+
+            changes_found = len(already_pending_keys) + newly_inserted
 
             summary_text = (
                 f"Đã hoàn thành rà soát {sources_checked} văn bản gốc trên Cổng VBPL Quốc gia. "

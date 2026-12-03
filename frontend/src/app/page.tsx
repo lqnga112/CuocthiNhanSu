@@ -1383,6 +1383,7 @@ export default function TalentFlowHome() {
                   </div>
                 ) : (
                   <EmployeeProfile360
+                    key={empDetail.employee.id}
                     user={user}
                     meta={meta}
                     empDetail={empDetail}

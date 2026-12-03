@@ -98,8 +98,10 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
   const [data, setData] = useState<WatchdogData | null>(null);
   const [loading, setLoading] = useState(false);
   const [scanning, setScanning] = useState(false);
+  const [hasScanned, setHasScanned] = useState(false);
   const [activeModalProposal, setActiveModalProposal] = useState<Proposal | null>(null);
   const [actionLoading, setActionLoading] = useState(false);
+  const isDirector = userRole === "director";
 
   const loadStatus = async () => {
     try {
@@ -121,8 +123,9 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
     try {
       setScanning(true);
       const res = await apiFetch<any>("/api/legal/watchdog/trigger-scan", { method: "POST" });
-      onShowToast(res.message || "Đã hoàn thành rà soát Cổng VBPL Quốc gia!");
+      onShowToast(res.data?.summary || res.message || "Đã hoàn thành rà soát Cổng VBPL Quốc gia!");
       await loadStatus();
+      setHasScanned(true);
     } catch (e: any) {
       onShowToast(e.message || "Lỗi quét dữ liệu pháp luật");
     } finally {
@@ -195,8 +198,15 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
         </div>
       </div>
 
-      {/* CẢNH BÁO ĐỀ XUẤT THAY ĐỔI LUẬT (NẾU CÓ) */}
-      {data.proposals && data.proposals.filter(p => p.status === "pending").length > 0 && (
+      {/* CẢNH BÁO ĐỀ XUẤT THAY ĐỔI LUẬT — CHỈ HIỂN THỊ SAU KHI BẤM QUÉT */}
+      {hasScanned && data.proposals && data.proposals.filter(p => p.status === "pending").length === 0 && (
+        <div className="bg-emerald-50 border border-emerald-200 rounded-2xl p-4 flex items-center gap-3 text-emerald-900 text-xs font-semibold">
+          <CheckCircle2 className="w-5 h-5 text-emerald-600 shrink-0" />
+          <span>Đã hoàn tất rà soát Cổng VBPL Quốc gia — không có văn bản luật mới nào chưa được phê duyệt.</span>
+        </div>
+      )}
+
+      {hasScanned && data.proposals && data.proposals.filter(p => p.status === "pending").length > 0 && (
         <div className="bg-amber-50 border border-amber-300 rounded-2xl p-5 shadow-sm space-y-3">
           <div className="flex items-center justify-between">
             <div className="flex items-center gap-2 text-amber-900 font-bold text-sm">
@@ -208,7 +218,10 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
             </span>
           </div>
           <p className="text-xs text-amber-800">
-            AI đã phát hiện văn bản mới trên Cổng Quốc gia và phân tích tác động tới quy tắc thẩm định hợp đồng lao động. Vui lòng rà soát và xác nhận cập nhật vào Rulebook.
+            AI đã phát hiện văn bản mới trên Cổng Quốc gia và phân tích tác động tới quy tắc thẩm định hợp đồng lao động.{" "}
+            {isDirector
+              ? "Vui lòng rà soát và xác nhận cập nhật vào Rulebook."
+              : "Chỉ Giám đốc mới có quyền phê duyệt áp dụng thay đổi luật mới vào hệ thống."}
           </p>
 
           <div className="grid grid-cols-1 md:grid-cols-2 gap-3 pt-2">
@@ -240,7 +253,7 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
                     onClick={() => setActiveModalProposal(p)}
                     className="text-xs font-bold text-indigo-600 hover:text-indigo-800 flex items-center gap-1 cursor-pointer"
                   >
-                    Xem Đối chiếu Thay đổi & Phê duyệt <ArrowRight className="w-3.5 h-3.5" />
+                    {isDirector ? "Xem Đối chiếu Thay đổi & Phê duyệt" : "Xem Đối chiếu Thay đổi"} <ArrowRight className="w-3.5 h-3.5" />
                   </button>
                   {p.detected_source_url && (
                     <a
@@ -472,13 +485,19 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
             </div>
 
             <div className="px-6 py-4 bg-slate-50 border-t border-slate-200 flex items-center justify-between gap-3">
-              <button
-                onClick={() => handleApplyProposal(activeModalProposal.id, "dismiss")}
-                disabled={actionLoading}
-                className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition cursor-pointer"
-              >
-                Bỏ qua đề xuất này
-              </button>
+              {isDirector ? (
+                <button
+                  onClick={() => handleApplyProposal(activeModalProposal.id, "dismiss")}
+                  disabled={actionLoading}
+                  className="px-4 py-2 rounded-xl text-xs font-semibold text-slate-600 hover:bg-slate-200 transition cursor-pointer"
+                >
+                  Bỏ qua đề xuất này
+                </button>
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-xs font-semibold text-amber-800 bg-amber-100 px-3 py-1.5 rounded-lg">
+                  <Lock className="w-3.5 h-3.5" /> Chỉ Giám đốc mới có quyền phê duyệt luật mới
+                </span>
+              )}
 
               <div className="flex items-center gap-2">
                 <button
@@ -487,13 +506,15 @@ export default function LegalWatchdogPanel({ onShowToast, userRole }: LegalWatch
                 >
                   Đóng
                 </button>
-                <button
-                  onClick={() => handleApplyProposal(activeModalProposal.id, "apply")}
-                  disabled={actionLoading}
-                  className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 transition cursor-pointer disabled:opacity-50"
-                >
-                  <Check className="w-4 h-4" /> 1-Click Áp dụng vào Rulebook
-                </button>
+                {isDirector && (
+                  <button
+                    onClick={() => handleApplyProposal(activeModalProposal.id, "apply")}
+                    disabled={actionLoading}
+                    className="inline-flex items-center gap-1.5 px-5 py-2 rounded-xl text-xs font-bold bg-indigo-600 hover:bg-indigo-700 text-white shadow-md shadow-indigo-600/30 transition cursor-pointer disabled:opacity-50"
+                  >
+                    <Check className="w-4 h-4" /> 1-Click Áp dụng vào Rulebook
+                  </button>
+                )}
               </div>
             </div>
           </div>

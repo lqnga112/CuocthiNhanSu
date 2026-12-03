@@ -66,7 +66,7 @@ export default function EmployeeProfile360({
 
   const [contractForm, setContractForm] = useState({
     contract_type: "probation",
-    position_id: meta.positions[1]?.id || meta.positions[0]?.id || "",
+    position_id: empDetail.employee?.position_id || meta.positions[0]?.id || "",
     salary: 15000000,
     base_salary_reference: 15000000,
     valid_from: new Date().toISOString().slice(0, 10),
@@ -1096,20 +1096,34 @@ export default function EmployeeProfile360({
                     auditPreview.audit.is_compliant ? "bg-emerald-50 border-emerald-200" : "bg-red-50 border-red-200"
                   }`}
                 >
-                  <div className="font-bold text-sm flex items-center gap-2">
+                  <div className="font-bold text-sm flex items-center justify-between flex-wrap gap-2">
                     {auditPreview.audit.is_compliant ? (
                       <span className="text-emerald-800">✅ Tuân thủ các quy tắc kiểm tra Điều 20, 25, 26 BLLĐ 2019</span>
                     ) : (
-                      <span className="text-red-800">❌ Phát hiện vi phạm quy tắc BLLĐ 2019</span>
+                      <span className="text-red-800">
+                        ❌ Phát hiện {auditPreview.audit.violations.length} vi phạm quy tắc BLLĐ 2019
+                      </span>
+                    )}
+                    {!auditPreview.audit.is_compliant && (
+                      <span className="text-[11px] font-bold px-2.5 py-0.5 rounded-full bg-red-600 text-white">
+                        Vi phạm {auditPreview.audit.violations.length} quy tắc
+                        {auditPreview.audit.warnings?.length ? ` • ${auditPreview.audit.warnings.length} lưu ý` : ""}
+                      </span>
                     )}
                   </div>
                   {auditPreview.audit.violations.map((v: any, i: number) => (
-                    <div key={i} className="p-2 bg-white/80 rounded-lg border border-red-200 text-red-800">
+                    <div key={i} className="p-2.5 bg-white/90 rounded-lg border border-red-200 text-red-800">
+                      <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-red-100 text-red-800 mr-1.5">
+                        Quy tắc #{i + 1}
+                      </span>
                       <b>{v.article}:</b> {v.message}
                     </div>
                   ))}
                   {auditPreview.audit.warnings.map((w: any, i: number) => (
-                    <div key={i} className="p-2 bg-amber-50 rounded-lg border border-amber-200 text-amber-800">
+                    <div key={i} className="p-2.5 bg-amber-50 rounded-lg border border-amber-200 text-amber-800">
+                      <span className="inline-block text-[10px] font-bold px-1.5 py-0.5 rounded bg-amber-100 text-amber-800 mr-1.5">
+                        Lưu ý #{i + 1}
+                      </span>
                       <b>{w.article}:</b> {w.message}
                     </div>
                   ))}
